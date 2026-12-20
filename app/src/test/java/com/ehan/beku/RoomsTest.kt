@@ -2,6 +2,7 @@ package com.ehan.beku
 
 import com.ehan.beku.data.AppItem
 import com.ehan.beku.data.buildAppRooms
+import com.ehan.beku.data.filterAppRooms
 import com.ehan.beku.data.filterPickerApps
 import com.ehan.beku.data.partitionSelection
 import com.ehan.beku.data.toggleRoomSelection
@@ -144,5 +145,31 @@ class RoomsTest {
     fun selectingAnEmptyRoomDoesNotChangeSelection() {
         val selection = setOf("com.whatsapp")
         assertEquals(selection, toggleRoomSelection(selection, emptyList()))
+    }
+
+    @Test
+    fun homeSearchFiltersBothRoomsByLabelOrPackage() {
+        val rooms = buildAppRooms(
+            apps,
+            setOf("com.whatsapp", "com.gojek.app", "com.instagram.android", "com.spotify.music"),
+        )
+
+        val byLabel = filterAppRooms(rooms, "  GO ")
+        assertEquals(listOf("com.gojek.app"), byLabel.active.map { it.packageName })
+        assertTrue(byLabel.frozen.isEmpty())
+
+        val byPackage = filterAppRooms(rooms, "instagram")
+        assertTrue(byPackage.active.isEmpty())
+        assertEquals(listOf("com.instagram.android"), byPackage.frozen.map { it.packageName })
+    }
+
+    @Test
+    fun blankHomeSearchKeepsAllRooms() {
+        val rooms = buildAppRooms(
+            apps,
+            setOf("com.whatsapp", "com.instagram.android"),
+        )
+
+        assertEquals(rooms, filterAppRooms(rooms, "   "))
     }
 }

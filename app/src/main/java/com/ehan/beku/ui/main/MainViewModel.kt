@@ -12,6 +12,7 @@ import com.ehan.beku.data.ManagedAppsStore
 import com.ehan.beku.data.ShizukuController
 import com.ehan.beku.data.ShizukuState
 import com.ehan.beku.data.buildAppRooms
+import com.ehan.beku.data.filterAppRooms
 import com.ehan.beku.data.filterPickerApps
 import com.ehan.beku.data.partitionSelection
 import com.ehan.beku.data.toggleRoomSelection
@@ -40,6 +41,7 @@ data class MainUiState(
     val apps: List<AppItem> = emptyList(),
     /** Packages the user added to the home rooms (persisted). */
     val managedPackages: Set<String> = emptySet(),
+    val homeQuery: String = "",
     val pickerQuery: String = "",
     val pickerShowSystemApps: Boolean = false,
     val pickerSelection: Set<String> = emptySet(),
@@ -56,8 +58,13 @@ data class MainUiState(
     val isBatchRunning: Boolean = false,
     val pendingBatchFreeze: PendingBatchFreeze? = null,
 ) {
-    val rooms: AppRooms
+    /** Every managed app, before applying the home search query. */
+    val allRooms: AppRooms
         get() = buildAppRooms(apps, managedPackages)
+
+    /** Rooms currently visible on the home screen (filtered by [homeQuery]). */
+    val rooms: AppRooms
+        get() = filterAppRooms(allRooms, homeQuery)
 
     val pickerApps: List<AppItem>
         get() = filterPickerApps(apps, managedPackages, pickerQuery, pickerShowSystemApps)
@@ -65,8 +72,9 @@ data class MainUiState(
     val selectedApp: AppItem?
         get() = selectedPackage?.let { pkg -> apps.firstOrNull { it.packageName == pkg } }
 
+    // Selection and batch actions stay global even while a search hides some apps.
     val selected: AppSelection
-        get() = partitionSelection(selection, rooms)
+        get() = partitionSelection(selection, allRooms)
 
     val selectedActiveApps: List<AppItem>
         get() = selected.active
@@ -121,6 +129,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onShowInfo(show: Boolean) {
         _uiState.update { it.copy(showInfoDialog = show) }
+    }
+
+    /** Filters the home rooms by app label or package name. */
+    fun onHomeQueryChange(query: String) {
+        _uiState.update { it.copy(homeQuery = query) }
     }
 
     /** Collapses or expands one of the two home rooms. */
@@ -299,6 +312,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pickerSelection = emptySet(),
             )
         }
+        // Home icons are loaded eagerly only for managed apps. The picker needs
+        // icons for the rest, so load them lazily when it is actually opened.
+        loadPickerIcons()
     }
 
     fun onClosePicker() {
@@ -310,6 +326,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pickerSelection = emptySet(),
             )
         }
+        clearUnmanagedIcons()
     }
 
     fun onPickerQueryChange(value: String) {
@@ -349,6 +366,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pickerSelection = emptySet(),
             )
         }
+        clearUnmanagedIcons()
         val message = when (selected.size) {
             1 -> "${state.apps.first { it.packageName == selected.first() }.label} ditambahkan ke beranda."
             else -> "${selected.size} aplikasi ditambahkan ke beranda."
@@ -466,7 +484,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadApps() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val result = runCatching { repository.loadApps() }
+            val result = runCatching {
+                // Loading 128px icons for every installed app is unnecessary and
+                // makes startup heavier. Only home apps need icons right away.
+                repository.loadApps(iconPackages = _uiState.value.managedPackages)
+            }
             result.onFailure { error ->
                 _messages.trySend("Gagal memuat daftar aplikasi: ${error.message ?: "kesalahan tidak diketahui"}")
             }
@@ -479,6 +501,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selection = it.selection.intersect(available),
                 )
             }
+        }
+    }
+
+    /** Loads icons for picker rows without keeping the rest of the app heavy. */
+    private fun loadPickerIcons() {
+        val missing = _uiState.value.apps
+            .asSequence()
+            .filter { it.icon == null }
+            .map { it.packageName }
+            .toSet()
+        if (missing.isEmpty()) return
+
+        viewModelScope.launch {
+            val icons = repository.loadIcons(missing)
+            if (icons.isEmpty()) return@launch
+            _uiState.update { state ->
+                // The picker may have been closed while icons were loading.
+                if (!state.showPicker) return@update state
+                state.copy(
+                    apps = state.apps.map { app ->
+                        icons[app.packageName]?.let { icon -> app.copy(icon = icon) } ?: app
+                    },
+                )
+            }
+        }
+    }
+
+    /** Frees icon bitmaps that are only useful inside the add-app picker. */
+    private fun clearUnmanagedIcons() {
+        _uiState.update { state ->
+            state.copy(
+                apps = state.apps.map { app ->
+                    if (app.packageName !in state.managedPackages && app.icon != null) {
+                        app.copy(icon = null)
+                    } else {
+                        app
+                    }
+                },
+            )
         }
     }
 

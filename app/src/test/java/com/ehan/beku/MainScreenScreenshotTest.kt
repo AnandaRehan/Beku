@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ehan.beku.ui.main.MainScreen
 import com.ehan.beku.ui.main.sampleMainUiState
+import com.ehan.beku.ui.main.sampleSearchUiState
 import com.ehan.beku.ui.main.sampleSelectionUiState
 import com.ehan.beku.ui.theme.BekuTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -41,6 +42,16 @@ class MainScreenScreenshotTest {
         composeRule.setContent {
             BekuTheme(dynamicColor = false) {
                 MainScreen(uiState = sampleSelectionUiState)
+            }
+        }
+        composeRule.onRoot().captureRoboImage()
+    }
+
+    @Test
+    fun mainScreenSearch() {
+        composeRule.setContent {
+            BekuTheme(dynamicColor = false) {
+                MainScreen(uiState = sampleSearchUiState)
             }
         }
         composeRule.onRoot().captureRoboImage()

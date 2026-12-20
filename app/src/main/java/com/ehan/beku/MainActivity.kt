@@ -82,6 +82,7 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
         onInstallShizuku = { openUrl(context, SHIZUKU_DOWNLOAD_URL) },
         onOpenPicker = viewModel::onOpenPicker,
         onClosePicker = viewModel::onClosePicker,
+        onHomeQueryChange = viewModel::onHomeQueryChange,
         onPickerQueryChange = viewModel::onPickerQueryChange,
         onPickerShowSystemChange = viewModel::onPickerShowSystemChange,
         onPickerToggleApp = viewModel::onPickerToggleApp,

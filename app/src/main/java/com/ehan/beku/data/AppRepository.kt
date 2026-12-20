@@ -19,43 +19,63 @@ class AppRepository(context: Context) {
     private val packageManager = appContext.packageManager
     private val ownPackage = appContext.packageName
 
-    suspend fun loadApps(): List<AppItem> = withContext(Dispatchers.IO) {
-        val installed = runCatching {
-            packageManager.getInstalledApplicationsCompat(INSTALLED_FLAGS)
-        }.getOrDefault(emptyList())
+    /**
+     * Reads installed apps. Icons are decoded only for [iconPackages] so the
+     * home screen pays for the apps it actually shows; the picker loads the rest
+     * lazily via [loadIcons].
+     */
+    suspend fun loadApps(iconPackages: Set<String> = emptySet()): List<AppItem> =
+        withContext(Dispatchers.IO) {
+            val installed = runCatching {
+                packageManager.getInstalledApplicationsCompat(INSTALLED_FLAGS)
+            }.getOrDefault(emptyList())
 
-        val launcherPackages = runCatching { loadLauncherPackages() }.getOrDefault(emptySet())
-        val protectedPackages = protectedPackages()
+            val launcherPackages = runCatching { loadLauncherPackages() }.getOrDefault(emptySet())
+            val protectedPackages = protectedPackages()
 
-        val apps = installed.mapNotNull { info ->
-            val packageName = info.packageName
-            if (packageName in protectedPackages) {
-                return@mapNotNull null
+            val apps = installed.mapNotNull { info ->
+                val packageName = info.packageName
+                if (packageName in protectedPackages) {
+                    return@mapNotNull null
+                }
+                if ((info.flags and ApplicationInfo.FLAG_INSTALLED) == 0) {
+                    return@mapNotNull null
+                }
+
+                val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                val isFrozen = !info.enabled
+                // Focus on launchable apps, but never hide a frozen one (otherwise it
+                // could not be unfrozen from here).
+                if (packageName !in launcherPackages && !isFrozen) {
+                    return@mapNotNull null
+                }
+
+                AppItem(
+                    packageName = packageName,
+                    label = info.loadLabel(packageManager).toString().ifBlank { packageName },
+                    isSystem = isSystem,
+                    isFrozen = isFrozen,
+                    icon = if (packageName in iconPackages) loadIcon(info) else null,
+                )
             }
-            if ((info.flags and ApplicationInfo.FLAG_INSTALLED) == 0) {
-                return@mapNotNull null
-            }
 
-            val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            val isFrozen = !info.enabled
-            // Focus on launchable apps, but never hide a frozen one (otherwise it
-            // could not be unfrozen from here).
-            if (packageName !in launcherPackages && !isFrozen) {
-                return@mapNotNull null
-            }
-
-            AppItem(
-                packageName = packageName,
-                label = info.loadLabel(packageManager).toString().ifBlank { packageName },
-                isSystem = isSystem,
-                isFrozen = isFrozen,
-                icon = loadIcon(info),
-            )
+            val collator = Collator.getInstance(Locale.getDefault())
+            apps.sortedWith { first, second -> collator.compare(first.label, second.label) }
         }
 
-        val collator = Collator.getInstance(Locale.getDefault())
-        apps.sortedWith { first, second -> collator.compare(first.label, second.label) }
-    }
+    /** Lazily decodes icons for the requested packages (used by the picker). */
+    suspend fun loadIcons(packages: Collection<String>): Map<String, ImageBitmap> =
+        withContext(Dispatchers.IO) {
+            buildMap {
+                for (packageName in packages) {
+                    runCatching {
+                        packageManager.getApplicationInfoCompat(packageName, INSTALLED_FLAGS)
+                    }.getOrNull()?.let { info ->
+                        loadIcon(info)?.let { icon -> put(packageName, icon) }
+                    }
+                }
+            }
+        }
 
     suspend fun refreshStates(apps: List<AppItem>): List<AppItem> = withContext(Dispatchers.IO) {
         apps.map { app ->

@@ -13,6 +13,10 @@ Jetpack Compose (Material 3).
 - **Beranda dua ruangan** bergaya grid seperti Multi Run: **Ruangan Aktif** untuk aplikasi
   yang sedang aktif dan **Ruangan Beku** untuk aplikasi yang dibekukan. Ikon aplikasi
   berukuran ringkas (4 kolom per baris) dan berpindah ruangan otomatis mengikuti statusnya.
+- **Pencarian di beranda** menyaring kedua ruangan berdasarkan nama aplikasi atau nama
+  paket. Saat tidak ada hasil, tersedia tombol untuk menghapus pencarian.
+- Sudut tile menampilkan **inisial aplikasi**, sedangkan aplikasi di **Ruangan Beku**
+  ditampilkan dengan ikon hitam-putih agar mudah dibedakan dari aplikasi aktif.
 - Setiap header ruangan bisa **dilipat / ditampilkan kembali** untuk menyembunyikan
   sementara daftar aplikasi di ruangan tersebut.
 - Beranda hanya menampilkan aplikasi yang **kamu tambahkan sendiri** lewat tombol **+**
@@ -39,6 +43,8 @@ Jetpack Compose (Material 3).
   - Sudah terhubung → kartu status disembunyikan agar beranda tetap bersih.
 - Dialog konfirmasi sebelum membekukan (termasuk peringatan untuk aplikasi sistem),
   snackbar hasil operasi, tombol muat ulang, dan dialog info cara menyiapkan Shizuku.
+- **Ringan:** saat mulai, ikon hanya didekode untuk aplikasi yang ada di beranda. Ikon
+  aplikasi lain dimuat saat halaman tambah dibuka dan dilepas lagi saat ditutup.
 - Tampilan Material 3 dengan tema terang/gelap + dynamic color.
 
 ## Cara kerja
@@ -121,7 +127,7 @@ app/src/main/java/com/ehan/beku/
   BekuApp.kt                 # Application: registrasi listener Shizuku
   MainActivity.kt            # entry point + MainRoute
   data/
-    AppItem.kt               # model + pembagian ruangan & filter picker (pure, ada unit test)
+    AppItem.kt               # model + pembagian ruangan, filter pencarian & picker (pure, ada unit test)
     AppRepository.kt         # baca daftar aplikasi & status beku dari PackageManager
     ManagedAppsStore.kt      # simpan daftar paket yang ditambahkan ke beranda
     ShizukuController.kt     # state koneksi & izin Shizuku

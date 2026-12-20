@@ -58,6 +58,7 @@ fun MainScreen(
     onInstallShizuku: () -> Unit = {},
     onOpenPicker: () -> Unit = {},
     onClosePicker: () -> Unit = {},
+    onHomeQueryChange: (String) -> Unit = {},
     onPickerQueryChange: (String) -> Unit = {},
     onPickerShowSystemChange: (Boolean) -> Unit = {},
     onPickerToggleApp: (String) -> Unit = {},
@@ -199,6 +200,16 @@ fun MainScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (uiState.managedPackages.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "home-search") {
+                    AppSearchField(
+                        query = uiState.homeQuery,
+                        onQueryChange = onHomeQueryChange,
+                        placeholder = "Cari di beranda…",
+                    )
+                }
+            }
+
             item(span = { GridItemSpan(maxLineSpan) }, key = "status") {
                 ShizukuStatusSection(
                     state = uiState.shizuku,
@@ -221,7 +232,7 @@ fun MainScreen(
                     }
                 }
 
-                rooms.isEmpty -> {
+                uiState.managedPackages.isEmpty() -> {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "no-apps") {
                         EmptyState(
                             title = "Belum ada aplikasi",
@@ -229,6 +240,25 @@ fun MainScreen(
                             actionLabel = "Tambah aplikasi",
                             onAction = onOpenPicker,
                         )
+                    }
+                }
+
+                rooms.isEmpty -> {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "no-results") {
+                        if (uiState.homeQuery.isNotBlank()) {
+                            EmptyState(
+                                title = "Tidak ada aplikasi yang cocok",
+                                description = "Coba kata kunci lain atau hapus pencarian.",
+                                actionLabel = "Hapus pencarian",
+                                onAction = { onHomeQueryChange("") },
+                                actionIconRes = R.drawable.ic_close,
+                            )
+                        } else {
+                            EmptyState(
+                                title = "Aplikasi tidak ditemukan",
+                                description = "Aplikasi yang kamu tambahkan tidak lagi terpasang di perangkat.",
+                            )
+                        }
                     }
                 }
 
@@ -361,6 +391,7 @@ private fun LazyGridScope.roomSection(
     items(
         items = apps,
         key = { app -> "$roomKey-${app.packageName}" },
+        contentType = { "app-tile" },
     ) { app ->
         AppTile(
             app = app,
@@ -501,7 +532,11 @@ fun AddAppsScreen(
                 }
 
                 else -> {
-                    items(apps, key = { it.packageName }) { app ->
+                    items(
+                        items = apps,
+                        key = { it.packageName },
+                        contentType = { "picker-row" },
+                    ) { app ->
                         PickerAppRow(
                             app = app,
                             checked = app.packageName in selection,
@@ -613,6 +648,8 @@ val sampleSelectionUiState = sampleMainUiState.copy(
     ),
 )
 
+val sampleSearchUiState = sampleMainUiState.copy(homeQuery = "go")
+
 @Preview(name = "Light", showBackground = true, heightDp = 820)
 @Preview(name = "Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 820)
 @Composable
@@ -627,5 +664,13 @@ private fun MainScreenPreview() {
 private fun MainScreenSelectionPreview() {
     BekuTheme(dynamicColor = false) {
         MainScreen(uiState = sampleSelectionUiState)
+    }
+}
+
+@Preview(name = "Search", showBackground = true, heightDp = 820)
+@Composable
+private fun MainScreenSearchPreview() {
+    BekuTheme(dynamicColor = false) {
+        MainScreen(uiState = sampleSearchUiState)
     }
 }

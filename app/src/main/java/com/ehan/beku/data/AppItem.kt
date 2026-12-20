@@ -63,6 +63,23 @@ fun buildAppRooms(apps: List<AppItem>, managedPackages: Set<String>): AppRooms {
     )
 }
 
+/** True when [app] matches a label or package-name search query. */
+fun appMatchesQuery(app: AppItem, query: String): Boolean {
+    val normalizedQuery = query.trim().lowercase()
+    return normalizedQuery.isEmpty() ||
+        app.label.lowercase().contains(normalizedQuery) ||
+        app.packageName.lowercase().contains(normalizedQuery)
+}
+
+/** Narrows both home rooms to apps matching the home search query. */
+fun filterAppRooms(rooms: AppRooms, query: String): AppRooms {
+    if (query.isBlank()) return rooms
+    return AppRooms(
+        active = rooms.active.filter { appMatchesQuery(it, query) },
+        frozen = rooms.frozen.filter { appMatchesQuery(it, query) },
+    )
+}
+
 /**
  * Pure filter for the add-app picker: installed apps that have not been added
  * yet, optionally including system apps, narrowed by the search query.
@@ -73,12 +90,9 @@ fun filterPickerApps(
     query: String,
     showSystemApps: Boolean,
 ): List<AppItem> {
-    val normalizedQuery = query.trim().lowercase()
     return apps.filter { app ->
         app.packageName !in managedPackages &&
             (showSystemApps || !app.isSystem) &&
-            (normalizedQuery.isEmpty() ||
-                app.label.lowercase().contains(normalizedQuery) ||
-                app.packageName.lowercase().contains(normalizedQuery))
+            appMatchesQuery(app, query)
     }
 }

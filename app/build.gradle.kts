@@ -121,7 +121,12 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
+    }
+
+    dependenciesInfo {
+        // Keep the APK lean: no dependency metadata block is needed at runtime.
+        includeInApk = false
+        includeInBundle = false
     }
 
     testOptions {

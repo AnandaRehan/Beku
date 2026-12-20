@@ -41,10 +41,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -278,7 +282,8 @@ fun RoomHeader(
 
 /**
  * One app in a room, styled like a Mini Run / Multi Run grid tile: rounded
- * square, icon, label, and a small corner badge showing the current room.
+ * square, icon, label, and a small corner initial badge. Frozen icons are
+ * desaturated so they read differently from active apps at a glance.
  */
 @Composable
 fun AppTile(
@@ -348,13 +353,11 @@ fun AppTile(
                             modifier = Modifier.size(11.dp),
                             strokeWidth = 2.dp,
                         )
-                        else -> Icon(
-                            painter = painterResource(
-                                if (inFrozenRoom) R.drawable.ic_lock else R.drawable.ic_check_circle,
-                            ),
-                            contentDescription = if (inFrozenRoom) "Dibekukan" else "Aktif",
-                            tint = badgeContent,
-                            modifier = Modifier.size(12.dp),
+                        else -> Text(
+                            text = appInitial(app.label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = badgeContent,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -404,6 +407,7 @@ fun AppSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = "Cari aplikasi atau paket…",
 ) {
     OutlinedTextField(
         value = query,
@@ -426,7 +430,7 @@ fun AppSearchField(
         } else {
             null
         },
-        placeholder = { Text("Cari aplikasi atau paket…") },
+        placeholder = { Text(placeholder) },
     )
 }
 
@@ -738,6 +742,9 @@ private fun SheetAction(
     }
 }
 
+private fun appInitial(label: String): String =
+    label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+
 @Composable
 fun AppIcon(
     app: AppItem,
@@ -746,26 +753,40 @@ fun AppIcon(
 ) {
     val shape = RoundedCornerShape(size * 0.28f)
     val icon = app.icon
+    val frozen = app.isFrozen
     if (icon != null) {
+        val grayscale = remember {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+        }
         Image(
             bitmap = icon,
             contentDescription = null,
             modifier = modifier
                 .size(size)
-                .clip(shape),
+                .clip(shape)
+                .alpha(if (frozen) 0.78f else 1f),
             contentScale = ContentScale.Fit,
+            colorFilter = if (frozen) grayscale else null,
         )
     } else {
         Surface(
             shape = shape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = modifier.size(size),
+            color = if (frozen) {
+                MaterialTheme.colorScheme.surfaceVariant
+            } else {
+                MaterialTheme.colorScheme.primaryContainer
+            },
+            modifier = modifier.size(size).alpha(if (frozen) 0.82f else 1f),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
-                    text = app.label.take(1).uppercase(),
+                    text = appInitial(app.label),
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = if (frozen) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
                 )
             }
         }
@@ -801,6 +822,7 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    actionIconRes: Int = R.drawable.ic_add,
 ) {
     Column(
         modifier = modifier
@@ -835,7 +857,7 @@ fun EmptyState(
             Spacer(Modifier.height(20.dp))
             Button(onClick = onAction, shape = RoundedCornerShape(14.dp)) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_add),
+                    painter = painterResource(actionIconRes),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
