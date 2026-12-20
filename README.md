@@ -1,0 +1,132 @@
+# Beku
+
+Aplikasi Android untuk **membekukan / menonaktifkan aplikasi lain** tanpa root, menggunakan
+[Shizuku](https://shizuku.rikka.app/) (ADB atau ROOT) atau Sui. Dibuat dengan Kotlin dan
+Jetpack Compose (Material 3).
+
+> Proyek ini dibuat dari template [Android-Compose-Template2](https://github.com/AnandaRehan/Android-Compose-Template2).
+
+## Fitur
+
+- Daftar aplikasi terpasang (ikon, nama, dan nama paket) dengan pencarian dan filter
+  **Semua / Aktif / Dibekukan**.
+- **Bekukan** aplikasi: aplikasi dihentikan paksa (`am force-stop`) lalu dinonaktifkan
+  (`pm disable-user`), sehingga berhenti berjalan dan ikonnya hilang dari launcher.
+- **Aktifkan** kembali aplikasi yang dibekukan (`pm enable`).
+- Status koneksi Shizuku langsung di layar utama:
+  - Shizuku belum terpasang → tombol untuk membuka halaman unduhan.
+  - Shizuku belum berjalan → tombol untuk membuka aplikasi Shizuku.
+  - Izin belum diberikan → tombol **Beri Izin**.
+  - Sudah terhubung → menampilkan mode **ADB (shell)** atau **ROOT**.
+- Filter opsional untuk menampilkan aplikasi sistem, dengan peringatan sebelum membekukan.
+- Dialog konfirmasi sebelum membekukan, snackbar hasil operasi, tarik/tekan tombol muat ulang.
+- Tampilan Material 3 dengan tema terang/gelap + dynamic color.
+
+## Cara kerja
+
+Beku memakai [Shizuku API](https://github.com/RikkaApps/Shizuku-API) untuk mendapatkan akses
+shell (ADB) atau root. Perintah yang dijalankan:
+
+```sh
+# Membekukan
+am force-stop --user <userId> '<package>'
+pm disable-user --user <userId> '<package>'
+
+# Mengaktifkan kembali
+pm enable --user <userId> '<package>'
+```
+
+Perintah dijalankan lewat proses `sh` milik layanan Shizuku, sehingga tidak membutuhkan
+aplikasi pendamping di komputer setelah Shizuku aktif.
+
+Aplikasi berikut sengaja **tidak ditampilkan** agar perangkat tidak rusak: `android`,
+`com.android.systemui`, paket Shizuku sendiri (`moe.shizuku.privileged.api`), serta launcher
+dan keyboard default yang sedang aktif.
+
+## Menyiapkan Shizuku
+
+1. Pasang [Shizuku](https://shizuku.rikka.app/download/) dari Play Store / GitHub.
+   Pengguna root juga bisa memakai modul Magisk **Sui** (terdeteksi otomatis).
+2. Jalankan layanan Shizuku:
+   - **Android 11+ tanpa komputer:** aktifkan Opsi Pengembang → Wireless debugging, lalu
+     mulai Shizuku dari aplikasinya.
+   - **Lewat ADB (komputer):**
+     ```bash
+     adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh
+     ```
+3. Buka Beku, tekan **Beri Izin**, lalu izinkan akses Shizuku.
+4. Pilih aplikasi yang ingin dibekukan, tekan **Bekukan**, dan konfirmasi.
+
+## Build
+
+Prasyarat: JDK 21, Android SDK dengan platform **37**, dan Android Studio versi terbaru.
+
+Buat `local.properties` (jangan di-commit):
+
+```properties
+sdk.dir=/absolute/path/to/Android/Sdk
+```
+
+```bash
+./gradlew assembleDebug            # app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug             # pasang ke perangkat
+./gradlew testDebugUnitTest        # unit test
+./gradlew verifyRoborazziDebug     # unit test + verifikasi golden screenshot
+./gradlew recordRoborazziDebug     # rekam ulang golden screenshot setelah UI berubah
+./gradlew assembleRelease          # butuh signing release (lihat di bawah)
+```
+
+### Signing release
+
+`assembleRelease` / `bundleRelease` membutuhkan empat nilai berikut (semua atau tidak sama sekali),
+dibaca dari environment variable, `~/.gradle/gradle.properties`, atau `local.properties`:
+
+```properties
+RELEASE_STORE_FILE=/absolute/path/to/release.jks
+RELEASE_STORE_PASSWORD=...
+RELEASE_KEY_ALIAS=...
+RELEASE_KEY_PASSWORD=...
+```
+
+Lihat `local.properties.example` untuk contohnya. Untuk CI release, siapkan secrets
+`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, dan
+`RELEASE_KEY_PASSWORD`.
+
+## Struktur
+
+```text
+app/src/main/java/com/ehan/beku/
+  BekuApp.kt                 # Application: registrasi listener Shizuku
+  MainActivity.kt            # entry point + MainRoute
+  data/
+    AppItem.kt               # model + filter aplikasi (pure, ada unit test)
+    AppRepository.kt         # baca daftar aplikasi & status beku dari PackageManager
+    ShizukuController.kt     # state koneksi & izin Shizuku
+    AppFreezer.kt            # eksekusi perintah beku/aktifkan lewat Shizuku
+  ui/main/
+    MainScreen.kt            # layar utama (stateless) + preview
+    MainComponents.kt        # kartu status, daftar aplikasi, dialog
+    MainViewModel.kt         # state & aksi
+  ui/theme/                  # Color, Type, Theme
+app/src/test/                # unit test + screenshot test
+gradle/libs.versions.toml    # version catalog
+.github/workflows/           # build-debug.yml, build-release.yml
+```
+
+## Catatan & batasan
+
+- Hanya aplikasi dengan pengguna saat ini (`--user` milik proses Beku) yang dikelola.
+- Beberapa aplikasi sistem/launcher OEM bisa saja tetap muncul atau menolak dinonaktifkan,
+  tergantung kebijakan ROM. Pesan error dari `pm` akan ditampilkan di snackbar.
+- Jangan membekukan aplikasi yang sedang kamu butuhkan (mis. keyboard, launcher pihak ketiga,
+  atau aplikasi pembayaran yang berjalan di latar). Kamu selalu bisa mengaktifkannya kembali
+  lewat Beku atau `pm enable` via ADB.
+- Aplikasi ini didistribusikan di luar Play Store; `QUERY_ALL_PACKAGES` diperlukan untuk
+  membaca seluruh daftar aplikasi terpasang.
+
+## CI
+
+- `.github/workflows/build-debug.yml` — jalan otomatis saat push ke `main`/`master` atau manual:
+  test + verifikasi screenshot, lalu upload APK debug.
+- `.github/workflows/build-release.yml` — manual (`workflow_dispatch`): build release bertanda
+  tangan, verifikasi signature dengan `apksigner`, dan upload APK + `mapping.txt`.

@@ -1,0 +1,88 @@
+package com.ehan.beku
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ehan.beku.data.ShizukuController
+import com.ehan.beku.ui.main.MainScreen
+import com.ehan.beku.ui.main.MainViewModel
+import com.ehan.beku.ui.theme.BekuTheme
+
+private const val SHIZUKU_DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            BekuTheme {
+                MainRoute()
+            }
+        }
+    }
+}
+
+@Composable
+fun MainRoute(viewModel: MainViewModel = viewModel()) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onResume()
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { message ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    val openShizuku: () -> Unit = {
+        val launchIntent = context.packageManager
+            .getLaunchIntentForPackage(ShizukuController.SHIZUKU_PACKAGE)
+        if (launchIntent != null) {
+            runCatching { context.startActivity(launchIntent) }
+        } else {
+            openUrl(context, SHIZUKU_DOWNLOAD_URL)
+        }
+    }
+
+    MainScreen(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onQueryChange = viewModel::onQueryChange,
+        onFilterChange = viewModel::onFilterChange,
+        onShowSystemChange = viewModel::onShowSystemChange,
+        onRefresh = viewModel::onRefresh,
+        onRequestShizukuPermission = viewModel::onRequestShizukuPermission,
+        onOpenShizuku = openShizuku,
+        onInstallShizuku = { openUrl(context, SHIZUKU_DOWNLOAD_URL) },
+        onAppAction = viewModel::onAppAction,
+        onConfirmFreeze = viewModel::onConfirmFreeze,
+        onDismissFreeze = viewModel::onDismissPendingFreeze,
+        onShowInfo = viewModel::onShowInfo,
+    )
+}
+
+private fun openUrl(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
