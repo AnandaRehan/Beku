@@ -70,6 +70,7 @@ fun MainScreen(
     onConfirmFreeze: () -> Unit = {},
     onDismissFreeze: () -> Unit = {},
     onShowInfo: (Boolean) -> Unit = {},
+    onToggleRoom: (String) -> Unit = {},
 ) {
     if (uiState.showPicker) {
         AddAppsScreen(
@@ -139,7 +140,7 @@ fun MainScreen(
     ) { innerPadding ->
         val rooms = uiState.rooms
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(4),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -179,12 +180,6 @@ fun MainScreen(
                 }
 
                 else -> {
-                    if (rooms.isEmpty) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty-home") {
-                            EmptyHomeCard(onAddApps = onOpenPicker)
-                        }
-                    }
-
                     roomSection(
                         roomKey = "active",
                         header = {
@@ -194,8 +189,11 @@ fun MainScreen(
                                 iconRes = R.drawable.ic_check_circle,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                collapsed = "active" in uiState.collapsedRooms,
+                                onToggle = { onToggleRoom("active") },
                             )
                         },
+                        collapsed = "active" in uiState.collapsedRooms,
                         hint = if (rooms.active.isEmpty()) {
                             "Belum ada aplikasi aktif di ruangan ini. Tekan tambah untuk menambahkan."
                         } else {
@@ -217,8 +215,11 @@ fun MainScreen(
                                 iconRes = R.drawable.ic_lock,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                collapsed = "frozen" in uiState.collapsedRooms,
+                                onToggle = { onToggleRoom("frozen") },
                             )
                         },
+                        collapsed = "frozen" in uiState.collapsedRooms,
                         hint = if (rooms.frozen.isEmpty()) {
                             "Belum ada aplikasi yang dibekukan."
                         } else {
@@ -263,6 +264,7 @@ fun MainScreen(
 private fun LazyGridScope.roomSection(
     roomKey: String,
     header: @Composable () -> Unit,
+    collapsed: Boolean,
     hint: String?,
     apps: List<AppItem>,
     inFrozenRoom: Boolean,
@@ -273,6 +275,7 @@ private fun LazyGridScope.roomSection(
     item(span = { GridItemSpan(maxLineSpan) }, key = "$roomKey-header") {
         header()
     }
+    if (collapsed) return
     if (hint != null) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "$roomKey-hint") {
             RoomEmptyHint(text = hint)
@@ -491,6 +494,20 @@ val sampleMainUiState = MainUiState(
             icon = null,
         ),
         AppItem(
+            packageName = "com.google.android.apps.maps",
+            label = "Google Maps",
+            isSystem = false,
+            isFrozen = false,
+            icon = null,
+        ),
+        AppItem(
+            packageName = "com.google.android.youtube",
+            label = "YouTube",
+            isSystem = false,
+            isFrozen = true,
+            icon = null,
+        ),
+        AppItem(
             packageName = "com.android.settings",
             label = "Pengaturan",
             isSystem = true,
@@ -501,8 +518,10 @@ val sampleMainUiState = MainUiState(
     managedPackages = setOf(
         "com.whatsapp",
         "com.gojek.app",
+        "com.google.android.apps.maps",
         "com.instagram.android",
         "com.spotify.music",
+        "com.google.android.youtube",
     ),
 )
 

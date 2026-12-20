@@ -39,6 +39,7 @@ data class MainUiState(
     val busyPackages: Set<String> = emptySet(),
     val pendingFreeze: PendingFreeze? = null,
     val selectedPackage: String? = null,
+    val collapsedRooms: Set<String> = emptySet(),
     val showPicker: Boolean = false,
     val showInfoDialog: Boolean = false,
 ) {
@@ -94,6 +95,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onShowInfo(show: Boolean) {
         _uiState.update { it.copy(showInfoDialog = show) }
+    }
+
+    /** Collapses or expands one of the two home rooms. */
+    fun onToggleRoom(roomKey: String) {
+        _uiState.update { state ->
+            val collapsed = if (roomKey in state.collapsedRooms) {
+                state.collapsedRooms - roomKey
+            } else {
+                state.collapsedRooms + roomKey
+            }
+            state.copy(collapsedRooms = collapsed)
+        }
     }
 
     fun onRequestShizukuPermission() {

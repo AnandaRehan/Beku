@@ -12,7 +12,9 @@ Jetpack Compose (Material 3).
 
 - **Beranda dua ruangan** bergaya grid seperti Multi Run: **Ruangan Aktif** untuk aplikasi
   yang sedang aktif dan **Ruangan Beku** untuk aplikasi yang dibekukan. Ikon aplikasi
-  berpindah ruangan otomatis mengikuti statusnya.
+  berukuran ringkas (4 kolom per baris) dan berpindah ruangan otomatis mengikuti statusnya.
+- Setiap header ruangan bisa **dilipat / ditampilkan kembali** untuk menyembunyikan
+  sementara daftar aplikasi di ruangan tersebut.
 - Beranda hanya menampilkan aplikasi yang **kamu tambahkan sendiri** lewat tombol
   **Tambah aplikasi** (halaman pemilih dengan pencarian dan opsi aplikasi sistem). Daftar
   aplikasi yang ditambahkan tersimpan permanen di perangkat.
@@ -25,9 +27,11 @@ Jetpack Compose (Material 3).
   - Shizuku belum terpasang → tombol untuk membuka halaman unduhan.
   - Shizuku belum berjalan → tombol untuk membuka aplikasi Shizuku.
   - Izin belum diberikan → tombol **Beri Izin**.
-  - Sudah terhubung → menampilkan pill ringkas mode **ADB (shell)** atau **ROOT**.
+  - Sudah terhubung → kartu status disembunyikan agar beranda tetap bersih.
 - Dialog konfirmasi sebelum membekukan (termasuk peringatan untuk aplikasi sistem),
   snackbar hasil operasi, tombol muat ulang, dan dialog info cara menyiapkan Shizuku.
+- Beranda selalu menampilkan tile **Tambah aplikasi** di tiap ruangan, bahkan saat sudah ada
+  aplikasi yang ditambahkan.
 - Tampilan Material 3 dengan tema terang/gelap + dynamic color.
 
 ## Cara kerja

@@ -84,6 +84,7 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
         onConfirmFreeze = viewModel::onConfirmFreeze,
         onDismissFreeze = viewModel::onDismissPendingFreeze,
         onShowInfo = viewModel::onShowInfo,
+        onToggleRoom = viewModel::onToggleRoom,
     )
 }
 

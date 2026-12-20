@@ -2,6 +2,7 @@ package com.ehan.beku.ui.main
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,8 +68,8 @@ private data class ShizukuCardUi(
 )
 
 /**
- * Shows a slim "connected" pill when Shizuku is ready so the home stays clean,
- * or the full actionable card when the user needs to install / start / authorize it.
+ * Stays out of the way when Shizuku is ready; otherwise shows the actionable
+ * card so the user can install / start / authorize it.
  */
 @Composable
 fun ShizukuStatusSection(
@@ -78,38 +79,7 @@ fun ShizukuStatusSection(
     onInstallShizuku: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (state.isReady) {
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_check_circle),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = "Shizuku terhubung",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "Mode ${if (state.isRoot) "ROOT" else "ADB"}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                )
-            }
-        }
-        return
-    }
+    if (state.isReady) return
 
     ShizukuStatusCard(
         state = state,
@@ -130,16 +100,6 @@ private fun ShizukuStatusCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val card = when {
-        state.isReady -> ShizukuCardUi(
-            title = "Shizuku terhubung",
-            description = "Mode ${if (state.isRoot) "ROOT" else "ADB (shell)"} · siap membekukan aplikasi.",
-            iconRes = R.drawable.ic_check_circle,
-            container = colors.primaryContainer,
-            content = colors.onPrimaryContainer,
-            iconContainer = colors.primary,
-            iconTint = colors.onPrimary,
-        )
-
         state.binderAlive && state.isPreV11 -> ShizukuCardUi(
             title = "Versi Shizuku terlalu lama",
             description = "Perbarui aplikasi Shizuku ke versi terbaru, lalu coba lagi.",
@@ -245,24 +205,30 @@ fun RoomHeader(
     iconRes: Int,
     iconContainer: Color,
     iconTint: Color,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onToggle)
+            .padding(top = 6.dp, bottom = 4.dp, start = 2.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Surface(
             shape = CircleShape,
             color = iconContainer,
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier.size(30.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }
@@ -279,9 +245,17 @@ fun RoomHeader(
                 text = count.toString(),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
             )
         }
+        Icon(
+            painter = painterResource(
+                if (collapsed) R.drawable.ic_expand_more else R.drawable.ic_expand_less,
+            ),
+            contentDescription = if (collapsed) "Tampilkan $title" else "Sembunyikan $title",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -320,8 +294,8 @@ fun AppTile(
 
     Card(
         onClick = { if (!busy) onClick() },
-        modifier = modifier.fillMaxWidth().height(118.dp),
-        shape = RoundedCornerShape(22.dp),
+        modifier = modifier.fillMaxWidth().height(106.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -330,29 +304,29 @@ fun AppTile(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                AppIcon(app = app, size = 44.dp)
-                Spacer(Modifier.height(8.dp))
+                AppIcon(app = app, size = 36.dp)
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = app.label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Surface(
-                shape = RoundedCornerShape(bottomStart = 12.dp),
+                shape = RoundedCornerShape(bottomStart = 10.dp),
                 color = badgeContainer,
                 modifier = Modifier.align(Alignment.TopEnd),
             ) {
-                Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(23.dp), contentAlignment = Alignment.Center) {
                     if (busy) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                             strokeWidth = 2.dp,
                         )
                     } else {
@@ -362,7 +336,7 @@ fun AppTile(
                             ),
                             contentDescription = if (inFrozenRoom) "Dibekukan" else "Aktif",
                             tint = badgeContent,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                 }
@@ -378,85 +352,41 @@ fun AddAppTile(
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(118.dp),
-        shape = RoundedCornerShape(22.dp),
+        modifier = modifier.fillMaxWidth().height(106.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(34.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         painter = painterResource(R.drawable.ic_add),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = "Tambah aplikasi",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-@Composable
-fun EmptyHomeCard(
-    onAddApps: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "Beranda masih kosong",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = "Tambahkan aplikasi ke ruangan. Hanya aplikasi yang kamu tambahkan yang " +
-                    "muncul di beranda, lalu ketuk untuk membekukan atau mengaktifkannya kembali.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-            )
-            Spacer(Modifier.height(2.dp))
-            Button(
-                onClick = onAddApps,
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_add),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("Tambah aplikasi")
-            }
         }
     }
 }
