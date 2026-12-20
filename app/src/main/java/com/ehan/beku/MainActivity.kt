@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -53,6 +54,15 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
         }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.launchRequests.collect { packageName ->
+            if (!openApp(context, packageName)) {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Tidak bisa membuka aplikasi tersebut.")
+            }
+        }
+    }
+
     val openShizuku: () -> Unit = {
         val launchIntent = context.packageManager
             .getLaunchIntentForPackage(ShizukuController.SHIZUKU_PACKAGE)
@@ -80,7 +90,20 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
         onDismissAppSheet = viewModel::onDismissAppSheet,
         onAppAction = viewModel::onAppAction,
         onRemoveApp = viewModel::onRemoveApp,
-        onOpenApp = { app -> openApp(context, app.packageName) },
+        onOpenApp = viewModel::onOpenApp,
+        onOpenAppInfo = { app ->
+            viewModel.onDismissAppSheet()
+            openAppInfo(context, app.packageName)
+        },
+        onSelectApp = viewModel::onStartSelection,
+        onToggleSelection = viewModel::onToggleSelection,
+        onCancelSelection = viewModel::onCancelSelection,
+        onToggleSelectRoom = viewModel::onToggleSelectRoom,
+        onRequestBatchFreeze = viewModel::onRequestBatchFreeze,
+        onBatchUnfreeze = viewModel::onBatchUnfreeze,
+        onBatchRemove = viewModel::onBatchRemove,
+        onConfirmBatchFreeze = viewModel::onConfirmBatchFreeze,
+        onDismissBatchFreeze = viewModel::onDismissBatchFreeze,
         onConfirmFreeze = viewModel::onConfirmFreeze,
         onDismissFreeze = viewModel::onDismissPendingFreeze,
         onShowInfo = viewModel::onShowInfo,
@@ -88,9 +111,19 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
     )
 }
 
-private fun openApp(context: Context, packageName: String) {
-    val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
-    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+private fun openApp(context: Context, packageName: String): Boolean {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+    return runCatching {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+}
+
+private fun openAppInfo(context: Context, packageName: String) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", packageName, null),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
 }
 
 private fun openUrl(context: Context, url: String) {

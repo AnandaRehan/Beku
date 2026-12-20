@@ -19,6 +19,39 @@ data class AppRooms(
 }
 
 /**
+ * A global selection that can span both rooms. Stale package names (apps that
+ * were removed or uninstalled) are ignored by [partitionSelection].
+ */
+data class AppSelection(
+    val active: List<AppItem> = emptyList(),
+    val frozen: List<AppItem> = emptyList(),
+) {
+    val all: List<AppItem> get() = active + frozen
+    val size: Int get() = active.size + frozen.size
+    val isEmpty: Boolean get() = size == 0
+}
+
+/** Splits [selection] into the apps currently present in each room. */
+fun partitionSelection(selection: Set<String>, rooms: AppRooms): AppSelection = AppSelection(
+    active = rooms.active.filter { it.packageName in selection },
+    frozen = rooms.frozen.filter { it.packageName in selection },
+)
+
+/**
+ * Toggles a whole room in the selection. Used by the per-room "Pilih semua"
+ * button: the first press selects every app in that room, the next clears it.
+ */
+fun toggleRoomSelection(selection: Set<String>, room: List<AppItem>): Set<String> {
+    val packages = room.map { it.packageName }.toSet()
+    if (packages.isEmpty()) return selection
+    return if (packages.all { it in selection }) {
+        selection - packages
+    } else {
+        selection + packages
+    }
+}
+
+/**
  * Splits the added ([managedPackages]) apps into the two rooms according to
  * their real enabled state. Apps that were not added are not shown.
  */

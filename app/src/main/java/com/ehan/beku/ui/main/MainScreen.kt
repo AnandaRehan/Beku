@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +67,16 @@ fun MainScreen(
     onAppAction: (AppItem) -> Unit = {},
     onRemoveApp: (AppItem) -> Unit = {},
     onOpenApp: (AppItem) -> Unit = {},
+    onOpenAppInfo: (AppItem) -> Unit = {},
+    onSelectApp: (AppItem) -> Unit = {},
+    onToggleSelection: (String) -> Unit = {},
+    onCancelSelection: () -> Unit = {},
+    onToggleSelectRoom: (Boolean) -> Unit = {},
+    onRequestBatchFreeze: () -> Unit = {},
+    onBatchUnfreeze: () -> Unit = {},
+    onBatchRemove: () -> Unit = {},
+    onConfirmBatchFreeze: () -> Unit = {},
+    onDismissBatchFreeze: () -> Unit = {},
     onConfirmFreeze: () -> Unit = {},
     onDismissFreeze: () -> Unit = {},
     onShowInfo: (Boolean) -> Unit = {},
@@ -94,40 +104,62 @@ fun MainScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_snowflake),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
+                navigationIcon = {
+                    if (uiState.selectionMode) {
+                        IconButton(onClick = onCancelSelection) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "Batalkan pilihan",
+                            )
                         }
-                        Text(text = "Beku", style = MaterialTheme.typography.titleLarge)
+                    }
+                },
+                title = {
+                    if (uiState.selectionMode) {
+                        Text(text = "Pilih aplikasi")
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_snowflake),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                            Text(text = "Beku", style = MaterialTheme.typography.titleLarge)
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_refresh),
-                            contentDescription = "Muat ulang",
-                        )
-                    }
-                    IconButton(onClick = { onShowInfo(true) }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_info),
-                            contentDescription = "Tentang Beku",
-                        )
+                    if (!uiState.selectionMode) {
+                        FilledTonalIconButton(onClick = onOpenPicker) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_add),
+                                contentDescription = "Tambah aplikasi",
+                            )
+                        }
+                        IconButton(onClick = onRefresh) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_refresh),
+                                contentDescription = "Muat ulang",
+                            )
+                        }
+                        IconButton(onClick = { onShowInfo(true) }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_info),
+                                contentDescription = "Tentang Beku",
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -136,9 +168,28 @@ fun MainScreen(
                 ),
             )
         },
+        bottomBar = {
+            if (uiState.selectionMode) {
+                SelectionActionBar(
+                    selectedCount = uiState.selected.size,
+                    activeCount = uiState.selectedActiveApps.size,
+                    frozenCount = uiState.selectedFrozenApps.size,
+                    busy = uiState.isBatchRunning,
+                    onFreeze = onRequestBatchFreeze,
+                    onUnfreeze = onBatchUnfreeze,
+                    onRemove = onBatchRemove,
+                )
+            }
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         val rooms = uiState.rooms
+        val selectionMode = uiState.selectionMode
+        val activeAllSelected = selectionMode && rooms.active.isNotEmpty() &&
+            rooms.active.all { it.packageName in uiState.selection }
+        val frozenAllSelected = selectionMode && rooms.frozen.isNotEmpty() &&
+            rooms.frozen.all { it.packageName in uiState.selection }
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             modifier = Modifier
@@ -170,67 +221,87 @@ fun MainScreen(
                     }
                 }
 
-                uiState.apps.isEmpty() -> {
+                rooms.isEmpty -> {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "no-apps") {
                         EmptyState(
                             title = "Belum ada aplikasi",
-                            description = "Daftar aplikasi akan muncul di sini.",
+                            description = "Tambahkan aplikasi yang ingin kamu bekukan atau kelola ke beranda.",
+                            actionLabel = "Tambah aplikasi",
+                            onAction = onOpenPicker,
                         )
                     }
                 }
 
                 else -> {
-                    roomSection(
-                        roomKey = "active",
-                        header = {
-                            RoomHeader(
-                                title = "Ruangan Aktif",
-                                count = rooms.active.size,
-                                iconRes = R.drawable.ic_check_circle,
-                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                collapsed = "active" in uiState.collapsedRooms,
-                                onToggle = { onToggleRoom("active") },
-                            )
-                        },
-                        collapsed = "active" in uiState.collapsedRooms,
-                        hint = if (rooms.active.isEmpty()) {
-                            "Belum ada aplikasi aktif di ruangan ini. Tekan tambah untuk menambahkan."
-                        } else {
-                            null
-                        },
-                        apps = rooms.active,
-                        inFrozenRoom = false,
-                        busyPackages = uiState.busyPackages,
-                        onAppClick = onAppClick,
-                        onAddApp = onOpenPicker,
-                    )
+                    if (rooms.active.isNotEmpty()) {
+                        roomSection(
+                            roomKey = "active",
+                            header = {
+                                RoomHeader(
+                                    title = "Ruangan Aktif",
+                                    count = rooms.active.size,
+                                    iconRes = R.drawable.ic_check_circle,
+                                    iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    collapsed = "active" in uiState.collapsedRooms,
+                                    onToggle = { onToggleRoom("active") },
+                                    selectAllLabel = if (selectionMode) {
+                                        if (activeAllSelected) "Batalkan" else "Pilih semua"
+                                    } else {
+                                        null
+                                    },
+                                    onSelectAll = if (selectionMode) {
+                                        { onToggleSelectRoom(false) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            },
+                            collapsed = "active" in uiState.collapsedRooms,
+                            apps = rooms.active,
+                            inFrozenRoom = false,
+                            selectionMode = selectionMode,
+                            selection = uiState.selection,
+                            busyPackages = uiState.busyPackages,
+                            onAppClick = onAppClick,
+                            onToggleSelection = onToggleSelection,
+                        )
+                    }
 
-                    roomSection(
-                        roomKey = "frozen",
-                        header = {
-                            RoomHeader(
-                                title = "Ruangan Beku",
-                                count = rooms.frozen.size,
-                                iconRes = R.drawable.ic_lock,
-                                iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                collapsed = "frozen" in uiState.collapsedRooms,
-                                onToggle = { onToggleRoom("frozen") },
-                            )
-                        },
-                        collapsed = "frozen" in uiState.collapsedRooms,
-                        hint = if (rooms.frozen.isEmpty()) {
-                            "Belum ada aplikasi yang dibekukan."
-                        } else {
-                            null
-                        },
-                        apps = rooms.frozen,
-                        inFrozenRoom = true,
-                        busyPackages = uiState.busyPackages,
-                        onAppClick = onAppClick,
-                        onAddApp = onOpenPicker,
-                    )
+                    if (rooms.frozen.isNotEmpty()) {
+                        roomSection(
+                            roomKey = "frozen",
+                            header = {
+                                RoomHeader(
+                                    title = "Ruangan Beku",
+                                    count = rooms.frozen.size,
+                                    iconRes = R.drawable.ic_lock,
+                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    collapsed = "frozen" in uiState.collapsedRooms,
+                                    onToggle = { onToggleRoom("frozen") },
+                                    selectAllLabel = if (selectionMode) {
+                                        if (frozenAllSelected) "Batalkan" else "Pilih semua"
+                                    } else {
+                                        null
+                                    },
+                                    onSelectAll = if (selectionMode) {
+                                        { onToggleSelectRoom(true) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            },
+                            collapsed = "frozen" in uiState.collapsedRooms,
+                            apps = rooms.frozen,
+                            inFrozenRoom = true,
+                            selectionMode = selectionMode,
+                            selection = uiState.selection,
+                            busyPackages = uiState.busyPackages,
+                            onAppClick = onAppClick,
+                            onToggleSelection = onToggleSelection,
+                        )
+                    }
                 }
             }
         }
@@ -245,6 +316,8 @@ fun MainScreen(
             onToggleFreeze = { onAppAction(app) },
             onRemove = { onRemoveApp(app) },
             onOpenApp = { onOpenApp(app) },
+            onOpenAppInfo = { onOpenAppInfo(app) },
+            onSelect = { onSelectApp(app) },
         )
     }
 
@@ -253,6 +326,14 @@ fun MainScreen(
             pending = pending,
             onConfirm = onConfirmFreeze,
             onDismiss = onDismissFreeze,
+        )
+    }
+
+    uiState.pendingBatchFreeze?.let { pending ->
+        ConfirmBatchFreezeDialog(
+            pending = pending,
+            onConfirm = onConfirmBatchFreeze,
+            onDismiss = onDismissBatchFreeze,
         )
     }
 
@@ -265,22 +346,18 @@ private fun LazyGridScope.roomSection(
     roomKey: String,
     header: @Composable () -> Unit,
     collapsed: Boolean,
-    hint: String?,
     apps: List<AppItem>,
     inFrozenRoom: Boolean,
+    selectionMode: Boolean,
+    selection: Set<String>,
     busyPackages: Set<String>,
     onAppClick: (AppItem) -> Unit,
-    onAddApp: () -> Unit,
+    onToggleSelection: (String) -> Unit,
 ) {
     item(span = { GridItemSpan(maxLineSpan) }, key = "$roomKey-header") {
         header()
     }
     if (collapsed) return
-    if (hint != null) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "$roomKey-hint") {
-            RoomEmptyHint(text = hint)
-        }
-    }
     items(
         items = apps,
         key = { app -> "$roomKey-${app.packageName}" },
@@ -289,13 +366,15 @@ private fun LazyGridScope.roomSection(
             app = app,
             inFrozenRoom = inFrozenRoom,
             busy = app.packageName in busyPackages,
-            onClick = { onAppClick(app) },
-            modifier = Modifier.animateItem(),
-        )
-    }
-    item(key = "$roomKey-add") {
-        AddAppTile(
-            onClick = onAddApp,
+            selected = app.packageName in selection,
+            selectionMode = selectionMode,
+            onClick = {
+                if (selectionMode) {
+                    onToggleSelection(app.packageName)
+                } else {
+                    onAppClick(app)
+                }
+            },
             modifier = Modifier.animateItem(),
         )
     }
@@ -525,11 +604,28 @@ val sampleMainUiState = MainUiState(
     ),
 )
 
+val sampleSelectionUiState = sampleMainUiState.copy(
+    selectionMode = true,
+    selection = setOf(
+        "com.whatsapp",
+        "com.gojek.app",
+        "com.instagram.android",
+    ),
+)
+
 @Preview(name = "Light", showBackground = true, heightDp = 820)
 @Preview(name = "Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 820)
 @Composable
 private fun MainScreenPreview() {
     BekuTheme(dynamicColor = false) {
         MainScreen(uiState = sampleMainUiState)
+    }
+}
+
+@Preview(name = "Selection", showBackground = true, heightDp = 820)
+@Composable
+private fun MainScreenSelectionPreview() {
+    BekuTheme(dynamicColor = false) {
+        MainScreen(uiState = sampleSelectionUiState)
     }
 }

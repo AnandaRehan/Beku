@@ -7,11 +7,14 @@ import com.ehan.beku.data.AppFreezer
 import com.ehan.beku.data.AppItem
 import com.ehan.beku.data.AppRepository
 import com.ehan.beku.data.AppRooms
+import com.ehan.beku.data.AppSelection
 import com.ehan.beku.data.ManagedAppsStore
 import com.ehan.beku.data.ShizukuController
 import com.ehan.beku.data.ShizukuState
 import com.ehan.beku.data.buildAppRooms
 import com.ehan.beku.data.filterPickerApps
+import com.ehan.beku.data.partitionSelection
+import com.ehan.beku.data.toggleRoomSelection
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +28,11 @@ data class PendingFreeze(
     val packageName: String,
     val label: String,
     val isSystem: Boolean,
+)
+
+data class PendingBatchFreeze(
+    val count: Int,
+    val systemCount: Int,
 )
 
 data class MainUiState(
@@ -42,6 +50,11 @@ data class MainUiState(
     val collapsedRooms: Set<String> = emptySet(),
     val showPicker: Boolean = false,
     val showInfoDialog: Boolean = false,
+    /** Selection mode is global: active and frozen apps can be selected together. */
+    val selectionMode: Boolean = false,
+    val selection: Set<String> = emptySet(),
+    val isBatchRunning: Boolean = false,
+    val pendingBatchFreeze: PendingBatchFreeze? = null,
 ) {
     val rooms: AppRooms
         get() = buildAppRooms(apps, managedPackages)
@@ -51,6 +64,15 @@ data class MainUiState(
 
     val selectedApp: AppItem?
         get() = selectedPackage?.let { pkg -> apps.firstOrNull { it.packageName == pkg } }
+
+    val selected: AppSelection
+        get() = partitionSelection(selection, rooms)
+
+    val selectedActiveApps: List<AppItem>
+        get() = selected.active
+
+    val selectedFrozenApps: List<AppItem>
+        get() = selected.frozen
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -66,6 +88,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages: Flow<String> = _messages.receiveAsFlow()
+
+    /** Package launches are requested after a frozen app has been re-enabled. */
+    private val _launchRequests = Channel<String>(Channel.BUFFERED)
+    val launchRequests: Flow<String> = _launchRequests.receiveAsFlow()
 
     init {
         ShizukuController.init(application)
@@ -127,21 +153,139 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedPackage = null) }
     }
 
-    fun onRemoveApp(app: AppItem) {
-        if (app.isFrozen) {
-            _messages.trySend("Aktifkan dulu ${app.label} untuk mengeluarkan dari beranda.")
-            return
-        }
-        if (app.packageName in _uiState.value.busyPackages) return
-        val updated = _uiState.value.managedPackages - app.packageName
-        managedStore.save(updated)
+    // --- Global selection ---
+
+    /** Enters selection mode with [app] already checked (from the action sheet). */
+    fun onStartSelection(app: AppItem) {
         _uiState.update {
             it.copy(
-                managedPackages = updated,
+                selectionMode = true,
+                selection = setOf(app.packageName),
                 selectedPackage = null,
             )
         }
-        _messages.trySend("${app.label} dikeluarkan dari beranda.")
+    }
+
+    fun onToggleSelection(packageName: String) {
+        _uiState.update { state ->
+            if (!state.selectionMode) return@update state
+            val selection = if (packageName in state.selection) {
+                state.selection - packageName
+            } else {
+                state.selection + packageName
+            }
+            state.copy(selection = selection)
+        }
+    }
+
+    fun onCancelSelection() {
+        _uiState.update {
+            it.copy(
+                selectionMode = false,
+                selection = emptySet(),
+            )
+        }
+    }
+
+    /** Selects every app in one room; pressing the same room again clears it. */
+    fun onToggleSelectRoom(frozen: Boolean) {
+        _uiState.update { state ->
+            val room = if (frozen) state.rooms.frozen else state.rooms.active
+            state.copy(selection = toggleRoomSelection(state.selection, room))
+        }
+    }
+
+    // --- Single-app actions ---
+
+    fun onRemoveApp(app: AppItem) {
+        val state = _uiState.value
+        if (app.packageName in state.busyPackages) return
+
+        if (!app.isFrozen) {
+            removeManaged(app.packageName, "${app.label} dikeluarkan dari beranda.")
+            return
+        }
+
+        if (!state.shizuku.isReady) {
+            _uiState.update { it.copy(selectedPackage = null) }
+            _messages.trySend("Aktifkan Shizuku terlebih dahulu untuk mengeluarkan ${app.label}.")
+            return
+        }
+
+        _uiState.update { it.copy(busyPackages = it.busyPackages + app.packageName) }
+        viewModelScope.launch {
+            val result = freezer.setFrozen(app.packageName, frozen = false)
+            if (result.isSuccess) {
+                removeManaged(
+                    app.packageName,
+                    "${app.label} diaktifkan dan dikeluarkan dari beranda.",
+                )
+            } else {
+                _uiState.update {
+                    it.copy(
+                        busyPackages = it.busyPackages - app.packageName,
+                        selectedPackage = null,
+                    )
+                }
+                refreshStates()
+                _messages.trySend(
+                    "Gagal mengaktifkan ${app.label}: ${result.errorMessage()}",
+                )
+            }
+        }
+    }
+
+    /**
+     * Opens an app. Frozen apps are re-enabled first, because a disabled
+     * package cannot be launched.
+     */
+    fun onOpenApp(app: AppItem) {
+        val state = _uiState.value
+        if (app.packageName in state.busyPackages) return
+
+        if (!app.isFrozen) {
+            _uiState.update { it.copy(selectedPackage = null) }
+            _launchRequests.trySend(app.packageName)
+            return
+        }
+
+        if (!state.shizuku.isReady) {
+            _uiState.update { it.copy(selectedPackage = null) }
+            _messages.trySend("Aktifkan Shizuku terlebih dahulu untuk membuka ${app.label}.")
+            return
+        }
+
+        _uiState.update { it.copy(busyPackages = it.busyPackages + app.packageName) }
+        viewModelScope.launch {
+            val result = freezer.setFrozen(app.packageName, frozen = false)
+            if (result.isSuccess) {
+                _uiState.update { current ->
+                    current.copy(
+                        apps = current.apps.map { item ->
+                            if (item.packageName == app.packageName) {
+                                item.copy(isFrozen = false)
+                            } else {
+                                item
+                            }
+                        },
+                        selectedPackage = null,
+                        busyPackages = current.busyPackages - app.packageName,
+                    )
+                }
+                _launchRequests.trySend(app.packageName)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        busyPackages = it.busyPackages - app.packageName,
+                        selectedPackage = null,
+                    )
+                }
+                refreshStates()
+                _messages.trySend(
+                    "Gagal mengaktifkan ${app.label}: ${result.errorMessage()}",
+                )
+            }
+        }
     }
 
     // --- Add-app picker ---
@@ -217,6 +361,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppAction(app: AppItem) {
         val state = _uiState.value
         if (!state.shizuku.isReady) {
+            _uiState.update { it.copy(selectedPackage = null) }
             _messages.trySend("Aktifkan Shizuku terlebih dahulu untuk membekukan aplikasi.")
             return
         }
@@ -249,6 +394,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         performAction(pending.packageName, pending.label, freeze = true)
     }
 
+    // --- Batch actions ---
+
+    fun onRequestBatchFreeze() {
+        val state = _uiState.value
+        if (state.isBatchRunning) return
+        val targets = state.selectedActiveApps
+        if (targets.isEmpty()) {
+            _messages.trySend("Pilih aplikasi aktif yang ingin dibekukan.")
+            return
+        }
+        if (!state.shizuku.isReady) {
+            _messages.trySend("Aktifkan Shizuku terlebih dahulu untuk membekukan aplikasi.")
+            return
+        }
+        _uiState.update {
+            it.copy(
+                pendingBatchFreeze = PendingBatchFreeze(
+                    count = targets.size,
+                    systemCount = targets.count { app -> app.isSystem },
+                ),
+            )
+        }
+    }
+
+    fun onConfirmBatchFreeze() {
+        _uiState.update { it.copy(pendingBatchFreeze = null) }
+        val targets = _uiState.value.selectedActiveApps
+        if (targets.isEmpty()) return
+        performBatchFreeze(targets)
+    }
+
+    fun onDismissBatchFreeze() {
+        _uiState.update { it.copy(pendingBatchFreeze = null) }
+    }
+
+    fun onBatchUnfreeze() {
+        val state = _uiState.value
+        if (state.isBatchRunning) return
+        val targets = state.selectedFrozenApps
+        if (targets.isEmpty()) {
+            _messages.trySend("Pilih aplikasi beku yang ingin diaktifkan.")
+            return
+        }
+        if (!state.shizuku.isReady) {
+            _messages.trySend("Aktifkan Shizuku terlebih dahulu untuk mengaktifkan aplikasi.")
+            return
+        }
+        performBatchUnfreeze(targets)
+    }
+
+    fun onBatchRemove() {
+        val state = _uiState.value
+        if (state.isBatchRunning) return
+        val targets = state.selected.all
+        if (targets.isEmpty()) {
+            _messages.trySend("Pilih aplikasi yang ingin dikeluarkan.")
+            return
+        }
+        if (targets.any { it.isFrozen } && !state.shizuku.isReady) {
+            _messages.trySend(
+                "Aktifkan Shizuku terlebih dahulu untuk mengeluarkan aplikasi yang dibekukan.",
+            )
+            return
+        }
+        performBatchRemove(targets)
+    }
+
+    // --- Internals ---
+
     private fun loadApps() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
@@ -257,7 +471,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _messages.trySend("Gagal memuat daftar aplikasi: ${error.message ?: "kesalahan tidak diketahui"}")
             }
             val apps = result.getOrDefault(_uiState.value.apps)
-            _uiState.update { it.copy(apps = apps, isLoading = false) }
+            val available = apps.map { it.packageName }.toSet()
+            _uiState.update {
+                it.copy(
+                    apps = apps,
+                    isLoading = false,
+                    selection = it.selection.intersect(available),
+                )
+            }
         }
     }
 
@@ -295,4 +516,143 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    private fun performBatchFreeze(targets: List<AppItem>) {
+        startBatch(targets)
+        viewModelScope.launch {
+            var succeeded = 0
+            val failures = mutableListOf<String>()
+            for (app in targets) {
+                if (applyFrozen(app, freeze = true).isSuccess) {
+                    succeeded++
+                } else {
+                    failures += app.label
+                }
+                clearBusy(app.packageName)
+            }
+            finishBatch()
+            _messages.trySend(batchMessage("dibekukan", succeeded, failures))
+        }
+    }
+
+    private fun performBatchUnfreeze(targets: List<AppItem>) {
+        startBatch(targets)
+        viewModelScope.launch {
+            var succeeded = 0
+            val failures = mutableListOf<String>()
+            for (app in targets) {
+                if (applyFrozen(app, freeze = false).isSuccess) {
+                    succeeded++
+                } else {
+                    failures += app.label
+                }
+                clearBusy(app.packageName)
+            }
+            finishBatch()
+            _messages.trySend(batchMessage("diaktifkan kembali", succeeded, failures))
+        }
+    }
+
+    private fun performBatchRemove(targets: List<AppItem>) {
+        startBatch(targets)
+        viewModelScope.launch {
+            val removed = mutableSetOf<String>()
+            val failures = mutableListOf<String>()
+            for (app in targets) {
+                val ready = !app.isFrozen || applyFrozen(app, freeze = false).isSuccess
+                if (ready) {
+                    removed += app.packageName
+                } else {
+                    failures += app.label
+                }
+                clearBusy(app.packageName)
+            }
+
+            if (removed.isNotEmpty()) {
+                val updated = _uiState.value.managedPackages - removed
+                managedStore.save(updated)
+                _uiState.update {
+                    it.copy(
+                        managedPackages = updated,
+                        apps = it.apps.map { app ->
+                            if (app.packageName in removed) app.copy(isFrozen = false) else app
+                        },
+                    )
+                }
+            }
+            finishBatch()
+            _messages.trySend(batchMessage("dikeluarkan dari beranda", removed.size, failures))
+        }
+    }
+
+    private fun startBatch(targets: List<AppItem>) {
+        _uiState.update {
+            it.copy(
+                isBatchRunning = true,
+                busyPackages = it.busyPackages + targets.map { app -> app.packageName },
+            )
+        }
+    }
+
+    private fun clearBusy(packageName: String) {
+        _uiState.update { it.copy(busyPackages = it.busyPackages - packageName) }
+    }
+
+    private fun finishBatch() {
+        _uiState.update {
+            it.copy(
+                isBatchRunning = false,
+                selectionMode = false,
+                selection = emptySet(),
+                pendingBatchFreeze = null,
+            )
+        }
+    }
+
+    private suspend fun applyFrozen(app: AppItem, freeze: Boolean): Result<Unit> {
+        val result = freezer.setFrozen(app.packageName, freeze)
+        if (result.isSuccess) {
+            _uiState.update { state ->
+                state.copy(
+                    apps = state.apps.map { item ->
+                        if (item.packageName == app.packageName) {
+                            item.copy(isFrozen = freeze)
+                        } else {
+                            item
+                        }
+                    },
+                )
+            }
+        }
+        return result
+    }
+
+    private fun removeManaged(packageName: String, message: String) {
+        val updated = _uiState.value.managedPackages - packageName
+        managedStore.save(updated)
+        _uiState.update {
+            it.copy(
+                managedPackages = updated,
+                apps = it.apps.map { app ->
+                    // Removed frozen apps were re-enabled first, so keep the cached
+                    // state accurate in case the app is added again immediately.
+                    if (app.packageName == packageName) app.copy(isFrozen = false) else app
+                },
+                selection = it.selection - packageName,
+                selectedPackage = null,
+                busyPackages = it.busyPackages - packageName,
+            )
+        }
+        _messages.trySend(message)
+    }
+
+    private fun batchMessage(verb: String, succeeded: Int, failures: List<String>): String =
+        when {
+            failures.isEmpty() -> "$succeeded aplikasi $verb."
+            succeeded == 0 -> "Gagal: ${failures.size} aplikasi tidak $verb: ${failures.first()}."
+            else -> "$succeeded aplikasi $verb, ${failures.size} gagal: ${failures.first()}."
+        }
+
+    private fun Result<Unit>.errorMessage(): String =
+        exceptionOrNull()?.message ?: "kesalahan tidak diketahui"
 }

@@ -3,6 +3,8 @@ package com.ehan.beku
 import com.ehan.beku.data.AppItem
 import com.ehan.beku.data.buildAppRooms
 import com.ehan.beku.data.filterPickerApps
+import com.ehan.beku.data.partitionSelection
+import com.ehan.beku.data.toggleRoomSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,5 +98,51 @@ class RoomsTest {
         val result = filterPickerApps(apps, managed, query = "gojek", showSystemApps = true)
 
         assertTrue(result.isEmpty())
+    }
+
+    @Test
+    fun selectionCanMixActiveAndFrozenAppsAndIgnoresUnknownPackages() {
+        val rooms = buildAppRooms(
+            apps,
+            setOf("com.whatsapp", "com.instagram.android", "com.gojek.app", "com.spotify.music"),
+        )
+        val selected = partitionSelection(
+            setOf("com.whatsapp", "com.instagram.android", "com.not.installed"),
+            rooms,
+        )
+
+        assertEquals(listOf("com.whatsapp"), selected.active.map { it.packageName })
+        assertEquals(listOf("com.instagram.android"), selected.frozen.map { it.packageName })
+        assertEquals(
+            listOf("com.whatsapp", "com.instagram.android"),
+            selected.all.map { it.packageName },
+        )
+        assertEquals(2, selected.size)
+    }
+
+    @Test
+    fun roomSelectAllTogglesOnlyThatRoom() {
+        val rooms = buildAppRooms(
+            apps,
+            setOf("com.whatsapp", "com.gojek.app", "com.instagram.android", "com.spotify.music"),
+        )
+
+        val activeSelected = toggleRoomSelection(emptySet(), rooms.active)
+        assertEquals(setOf("com.whatsapp", "com.gojek.app"), activeSelected)
+
+        val bothRooms = toggleRoomSelection(activeSelected, rooms.frozen)
+        assertEquals(
+            setOf("com.whatsapp", "com.gojek.app", "com.instagram.android", "com.spotify.music"),
+            bothRooms,
+        )
+
+        val activeCleared = toggleRoomSelection(bothRooms, rooms.active)
+        assertEquals(setOf("com.instagram.android", "com.spotify.music"), activeCleared)
+    }
+
+    @Test
+    fun selectingAnEmptyRoomDoesNotChangeSelection() {
+        val selection = setOf("com.whatsapp")
+        assertEquals(selection, toggleRoomSelection(selection, emptyList()))
     }
 }

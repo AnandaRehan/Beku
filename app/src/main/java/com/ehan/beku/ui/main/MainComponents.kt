@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -208,6 +209,8 @@ fun RoomHeader(
     collapsed: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    selectAllLabel: String? = null,
+    onSelectAll: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -237,6 +240,20 @@ fun RoomHeader(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )
+        if (selectAllLabel != null && onSelectAll != null) {
+            Surface(
+                onClick = onSelectAll,
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.primary,
+            ) {
+                Text(
+                    text = selectAllLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
         Surface(
             shape = RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -259,16 +276,6 @@ fun RoomHeader(
     }
 }
 
-@Composable
-fun RoomEmptyHint(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
-    )
-}
-
 /**
  * One app in a room, styled like a Mini Run / Multi Run grid tile: rounded
  * square, icon, label, and a small corner badge showing the current room.
@@ -280,6 +287,8 @@ fun AppTile(
     busy: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
 ) {
     val badgeContainer = if (inFrozenRoom) {
         MaterialTheme.colorScheme.secondaryContainer
@@ -299,6 +308,11 @@ fun AppTile(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
+        border = if (selected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(
@@ -320,19 +334,23 @@ fun AppTile(
             }
             Surface(
                 shape = RoundedCornerShape(bottomStart = 10.dp),
-                color = badgeContainer,
+                color = if (selectionMode) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    badgeContainer
+                },
                 modifier = Modifier.align(Alignment.TopEnd),
             ) {
                 Box(modifier = Modifier.size(23.dp), contentAlignment = Alignment.Center) {
-                    if (busy) {
-                        CircularProgressIndicator(
+                    when {
+                        selectionMode -> SelectionCheck(selected = selected)
+                        busy -> CircularProgressIndicator(
                             modifier = Modifier.size(11.dp),
                             strokeWidth = 2.dp,
                         )
-                    } else {
-                        Icon(
+                        else -> Icon(
                             painter = painterResource(
-                                if (inFrozenRoom) R.drawable.ic_lock else R.drawable.ic_snowflake,
+                                if (inFrozenRoom) R.drawable.ic_lock else R.drawable.ic_check_circle,
                             ),
                             contentDescription = if (inFrozenRoom) "Dibekukan" else "Aktif",
                             tint = badgeContent,
@@ -346,47 +364,37 @@ fun AppTile(
 }
 
 @Composable
-fun AddAppTile(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().height(106.dp),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+private fun SelectionCheck(selected: Boolean) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.outline
+        },
+        border = BorderStroke(
+            1.5.dp,
+            if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline
+            },
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier.size(16.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_add),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
+        Box(contentAlignment = Alignment.Center) {
+            if (selected) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = "Dipilih",
+                    modifier = Modifier.size(11.dp),
+                )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Tambah aplikasi",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -534,6 +542,8 @@ fun AppActionResultSheet(
     onToggleFreeze: () -> Unit,
     onRemove: () -> Unit,
     onOpenApp: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    onSelect: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -594,9 +604,7 @@ fun AppActionResultSheet(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Hubungkan Shizuku dulu untuk " +
-                            (if (app.isFrozen) "mengaktifkan" else "membekukan") +
-                            " aplikasi ini.",
+                        text = "Hubungkan Shizuku dulu untuk membekukan atau mengaktifkan aplikasi ini.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -655,43 +663,78 @@ fun AppActionResultSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!app.isFrozen) {
-                    OutlinedButton(
-                        onClick = onOpenApp,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_open_in_new),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Buka", maxLines = 1)
-                    }
-                }
-                OutlinedButton(
-                    onClick = onRemove,
-                    enabled = !app.isFrozen && !busy,
+                SheetAction(
+                    label = "Buka",
+                    iconRes = R.drawable.ic_open_in_new,
+                    enabled = !busy,
+                    onClick = onOpenApp,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text("Keluarkan", maxLines = 1)
-                }
+                )
+                SheetAction(
+                    label = "Info",
+                    iconRes = R.drawable.ic_info,
+                    enabled = !busy,
+                    onClick = onOpenAppInfo,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SheetAction(
+                    label = "Keluarkan",
+                    iconRes = R.drawable.ic_delete,
+                    enabled = !busy,
+                    onClick = onRemove,
+                    modifier = Modifier.weight(1f),
+                    contentColor = MaterialTheme.colorScheme.error,
+                )
+                SheetAction(
+                    label = "Pilih",
+                    iconRes = R.drawable.ic_check_circle,
+                    enabled = !busy,
+                    onClick = onSelect,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             if (app.isFrozen) {
                 Text(
-                    text = "Aktifkan aplikasi ini dulu sebelum mengeluarkannya dari beranda.",
+                    text = "Aplikasi akan diaktifkan dulu sebelum dibuka atau dikeluarkan.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SheetAction(
+    label: String,
+    iconRes: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(46.dp),
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -756,6 +799,8 @@ fun EmptyState(
     title: String,
     description: String,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -786,6 +831,87 @@ fun EmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onAction, shape = RoundedCornerShape(14.dp)) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+fun SelectionActionBar(
+    selectedCount: Int,
+    activeCount: Int,
+    frozenCount: Int,
+    busy: Boolean,
+    onFreeze: () -> Unit,
+    onUnfreeze: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 3.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = if (selectedCount == 0) {
+                    "Pilih aplikasi untuk melanjutkan"
+                } else {
+                    "$selectedCount aplikasi dipilih"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onFreeze,
+                    enabled = !busy && activeCount > 0,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) {
+                    Text("Bekukan", maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onUnfreeze,
+                    enabled = !busy && frozenCount > 0,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) {
+                    Text("Aktifkan", maxLines = 1)
+                }
+                FilledTonalButton(
+                    onClick = onRemove,
+                    enabled = !busy && selectedCount > 0,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                ) {
+                    Text("Keluarkan", maxLines = 1)
+                }
+            }
+        }
     }
 }
 
@@ -831,6 +957,68 @@ fun ConfirmFreezeDialog(
             Button(
                 onClick = onConfirm,
                 colors = if (pending.isSystem) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+            ) {
+                Text("Bekukan")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        },
+    )
+}
+
+@Composable
+fun ConfirmBatchFreezeDialog(
+    pending: PendingBatchFreeze,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(painter = painterResource(R.drawable.ic_snowflake), contentDescription = null)
+        },
+        title = { Text("Bekukan ${pending.count} aplikasi?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Aplikasi yang dipilih akan dinonaktifkan dan dihentikan paksa. " +
+                        "Ikonnya hilang dari launcher sampai kamu mengaktifkannya kembali di Beku.",
+                )
+                if (pending.systemCount > 0) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_warning),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Termasuk ${pending.systemCount} aplikasi sistem. " +
+                                "Membekukannya bisa mengganggu fungsi perangkat.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = if (pending.systemCount > 0) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,

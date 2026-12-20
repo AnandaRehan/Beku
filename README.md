@@ -15,14 +15,23 @@ Jetpack Compose (Material 3).
   berukuran ringkas (4 kolom per baris) dan berpindah ruangan otomatis mengikuti statusnya.
 - Setiap header ruangan bisa **dilipat / ditampilkan kembali** untuk menyembunyikan
   sementara daftar aplikasi di ruangan tersebut.
-- Beranda hanya menampilkan aplikasi yang **kamu tambahkan sendiri** lewat tombol
-  **Tambah aplikasi** (halaman pemilih dengan pencarian dan opsi aplikasi sistem). Daftar
-  aplikasi yang ditambahkan tersimpan permanen di perangkat.
-- Ketuk aplikasi di beranda untuk membuka panel aksi: **Bekukan aplikasi**, **Aktifkan
-  aplikasi**, **Buka**, atau **Keluarkan** dari beranda.
+- Beranda hanya menampilkan aplikasi yang **kamu tambahkan sendiri** lewat tombol **+**
+  di app bar (halaman pemilih dengan pencarian dan opsi aplikasi sistem). Tombol tambah
+  selalu tersedia; ruangan yang kosong disembunyikan dan saat belum ada aplikasi muncul
+  ajakan untuk menambah. Daftar aplikasi yang ditambahkan tersimpan permanen di perangkat.
+- Ketuk aplikasi di beranda untuk membuka panel aksi: **Bekukan aplikasi** / **Aktifkan
+  aplikasi**, **Buka**, **Info**, **Keluarkan** dari beranda, atau **Pilih**.
 - **Bekukan** aplikasi: aplikasi dihentikan paksa (`am force-stop`) lalu dinonaktifkan
   (`pm disable-user`), sehingga berhenti berjalan dan ikonnya hilang dari launcher.
 - **Aktifkan** kembali aplikasi yang dibekukan (`pm enable`).
+- **Buka** dan **Keluarkan** tetap tersedia untuk aplikasi yang dibekukan: aplikasi
+  diaktifkan dulu, lalu dibuka atau dikeluarkan dari beranda.
+- **Info** membuka halaman informasi aplikasi di pengaturan sistem.
+- Mode **Pilih** bersifat global: aplikasi dari Ruangan Aktif dan Ruangan Beku bisa dipilih
+  bersamaan. Setiap ruangan punya tombol **Pilih semua** sendiri, dan bar aksi di bawah
+  menyediakan **Bekukan**, **Aktifkan**, serta **Keluarkan** untuk semua aplikasi terpilih.
+  Pembekuan massal meminta konfirmasi; pengeluaran massal mengaktifkan aplikasi beku dulu
+  sebelum mengeluarkannya.
 - Status koneksi Shizuku langsung di layar utama:
   - Shizuku belum terpasang → tombol untuk membuka halaman unduhan.
   - Shizuku belum berjalan → tombol untuk membuka aplikasi Shizuku.
@@ -30,8 +39,6 @@ Jetpack Compose (Material 3).
   - Sudah terhubung → kartu status disembunyikan agar beranda tetap bersih.
 - Dialog konfirmasi sebelum membekukan (termasuk peringatan untuk aplikasi sistem),
   snackbar hasil operasi, tombol muat ulang, dan dialog info cara menyiapkan Shizuku.
-- Beranda selalu menampilkan tile **Tambah aplikasi** di tiap ruangan, bahkan saat sudah ada
-  aplikasi yang ditambahkan.
 - Tampilan Material 3 dengan tema terang/gelap + dynamic color.
 
 ## Cara kerja
@@ -67,8 +74,8 @@ dan keyboard default yang sedang aktif.
      adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh
      ```
 3. Buka Beku, tekan **Beri Izin**, lalu izinkan akses Shizuku.
-4. Tekan **Tambah aplikasi**, pilih aplikasi yang ingin dipantau di beranda, lalu tekan
-   **Tambahkan ke beranda**.
+4. Tekan tombol **+** (Tambah aplikasi) di app bar, pilih aplikasi yang ingin dipantau di
+   beranda, lalu tekan **Tambahkan ke beranda**.
 5. Ketuk aplikasi di **Ruangan Aktif**, pilih **Bekukan aplikasi**, dan konfirmasi. Aplikasi
    pindah ke **Ruangan Beku**; ketuk lagi untuk mengaktifkannya kembali.
 
@@ -132,8 +139,8 @@ gradle/libs.versions.toml    # version catalog
 ## Catatan & batasan
 
 - Hanya aplikasi dengan pengguna saat ini (`--user` milik proses Beku) yang dikelola.
-- Aplikasi yang sedang dibekukan perlu diaktifkan dulu sebelum bisa dikeluarkan dari
-  beranda, agar tidak ada aplikasi nonaktif yang "hilang" tanpa bisa diaktifkan kembali.
+- Aplikasi yang sedang dibekukan akan diaktifkan dulu sebelum dibuka atau dikeluarkan dari
+  beranda. Jika aktivasi gagal, aplikasi tidak dibuka/dikeluarkan dan pesan error tampil.
 - Aplikasi sistem/launcher OEM bisa saja tetap muncul atau menolak dinonaktifkan, tergantung
   kebijakan ROM. Pesan error dari `pm` akan ditampilkan di snackbar.
 - Jangan membekukan aplikasi yang sedang kamu butuhkan (mis. keyboard, launcher pihak ketiga,
