@@ -6,6 +6,8 @@ Jetpack Compose (Material 3).
 
 > Proyek ini dibuat dari template [Android-Compose-Template2](https://github.com/AnandaRehan/Android-Compose-Template2).
 
+<img src="app/src/test/screenshots/com.ehan.beku.MainScreenScreenshotTest.mainScreen.png" width="320" alt="Tampilan utama Beku" />
+
 ## Fitur
 
 - Daftar aplikasi terpasang (ikon, nama, dan nama paket) dengan pencarian dan filter
