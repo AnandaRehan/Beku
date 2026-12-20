@@ -6,13 +6,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -34,7 +43,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ehan.beku.R
-import com.ehan.beku.data.AppFilter
 import com.ehan.beku.data.AppItem
 import com.ehan.beku.data.ShizukuState
 import com.ehan.beku.ui.theme.BekuTheme
@@ -44,18 +52,42 @@ import com.ehan.beku.ui.theme.BekuTheme
 fun MainScreen(
     uiState: MainUiState,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    onQueryChange: (String) -> Unit = {},
-    onFilterChange: (AppFilter) -> Unit = {},
-    onShowSystemChange: (Boolean) -> Unit = {},
     onRefresh: () -> Unit = {},
     onRequestShizukuPermission: () -> Unit = {},
     onOpenShizuku: () -> Unit = {},
     onInstallShizuku: () -> Unit = {},
+    onOpenPicker: () -> Unit = {},
+    onClosePicker: () -> Unit = {},
+    onPickerQueryChange: (String) -> Unit = {},
+    onPickerShowSystemChange: (Boolean) -> Unit = {},
+    onPickerToggleApp: (String) -> Unit = {},
+    onConfirmPicker: () -> Unit = {},
+    onAppClick: (AppItem) -> Unit = {},
+    onDismissAppSheet: () -> Unit = {},
     onAppAction: (AppItem) -> Unit = {},
+    onRemoveApp: (AppItem) -> Unit = {},
+    onOpenApp: (AppItem) -> Unit = {},
     onConfirmFreeze: () -> Unit = {},
     onDismissFreeze: () -> Unit = {},
     onShowInfo: (Boolean) -> Unit = {},
 ) {
+    if (uiState.showPicker) {
+        AddAppsScreen(
+            apps = uiState.pickerApps,
+            hasAnyApps = uiState.apps.isNotEmpty(),
+            query = uiState.pickerQuery,
+            showSystemApps = uiState.pickerShowSystemApps,
+            selection = uiState.pickerSelection,
+            isLoading = uiState.isLoading,
+            onQueryChange = onPickerQueryChange,
+            onShowSystemChange = onPickerShowSystemChange,
+            onToggleApp = onPickerToggleApp,
+            onConfirm = onConfirmPicker,
+            onBack = onClosePicker,
+        )
+        return
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -105,116 +137,114 @@ fun MainScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        val visibleApps = uiState.visibleApps
-        LazyColumn(
+        val rooms = uiState.rooms
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "status") {
-                ShizukuStatusCard(
+            item(span = { GridItemSpan(maxLineSpan) }, key = "status") {
+                ShizukuStatusSection(
                     state = uiState.shizuku,
                     onRequestPermission = onRequestShizukuPermission,
                     onOpenShizuku = onOpenShizuku,
                     onInstallShizuku = onInstallShizuku,
                 )
             }
-            item(key = "search") {
-                AppSearchField(query = uiState.query, onQueryChange = onQueryChange)
-            }
-            item(key = "filters") {
-                AppFilterRow(
-                    counts = uiState.counts,
-                    filter = uiState.filter,
-                    showSystemApps = uiState.showSystemApps,
-                    onFilterChange = onFilterChange,
-                    onShowSystemChange = onShowSystemChange,
-                )
-            }
-            if (uiState.showSystemApps) {
-                item(key = "system-warning") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_warning),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Aplikasi sistem ditampilkan. Bekukan hanya jika kamu tahu fungsinya.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
+
             if (uiState.isLoading && uiState.apps.isNotEmpty()) {
-                item(key = "loading") {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
+
             when {
                 uiState.isLoading && uiState.apps.isEmpty() -> {
-                    item(key = "loading-empty") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 56.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                CircularProgressIndicator()
-                                Text(
-                                    text = "Memuat aplikasi…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "loading-empty") {
+                        LoadingBox()
                     }
                 }
 
-                visibleApps.isEmpty() -> {
-                    item(key = "empty") {
+                uiState.apps.isEmpty() -> {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "no-apps") {
                         EmptyState(
-                            title = if (uiState.apps.isEmpty()) {
-                                "Belum ada aplikasi"
-                            } else {
-                                "Tidak ada aplikasi yang cocok"
-                            },
-                            description = if (uiState.apps.isEmpty()) {
-                                "Daftar aplikasi akan muncul di sini."
-                            } else {
-                                "Coba ubah kata kunci atau filter."
-                            },
+                            title = "Belum ada aplikasi",
+                            description = "Daftar aplikasi akan muncul di sini.",
                         )
                     }
                 }
 
                 else -> {
-                    items(visibleApps, key = { it.packageName }) { app ->
-                        AppListItem(
-                            app = app,
-                            actionEnabled = uiState.shizuku.isReady,
-                            busy = app.packageName in uiState.busyPackages,
-                            onAction = { onAppAction(app) },
-                            modifier = Modifier.animateItem(),
-                        )
+                    if (rooms.isEmpty) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty-home") {
+                            EmptyHomeCard(onAddApps = onOpenPicker)
+                        }
                     }
+
+                    roomSection(
+                        roomKey = "active",
+                        header = {
+                            RoomHeader(
+                                title = "Ruangan Aktif",
+                                count = rooms.active.size,
+                                iconRes = R.drawable.ic_check_circle,
+                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        },
+                        hint = if (rooms.active.isEmpty()) {
+                            "Belum ada aplikasi aktif di ruangan ini. Tekan tambah untuk menambahkan."
+                        } else {
+                            null
+                        },
+                        apps = rooms.active,
+                        inFrozenRoom = false,
+                        busyPackages = uiState.busyPackages,
+                        onAppClick = onAppClick,
+                        onAddApp = onOpenPicker,
+                    )
+
+                    roomSection(
+                        roomKey = "frozen",
+                        header = {
+                            RoomHeader(
+                                title = "Ruangan Beku",
+                                count = rooms.frozen.size,
+                                iconRes = R.drawable.ic_lock,
+                                iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        },
+                        hint = if (rooms.frozen.isEmpty()) {
+                            "Belum ada aplikasi yang dibekukan."
+                        } else {
+                            null
+                        },
+                        apps = rooms.frozen,
+                        inFrozenRoom = true,
+                        busyPackages = uiState.busyPackages,
+                        onAppClick = onAppClick,
+                        onAddApp = onOpenPicker,
+                    )
                 }
             }
         }
+    }
+
+    uiState.selectedApp?.let { app ->
+        AppActionResultSheet(
+            app = app,
+            shizukuReady = uiState.shizuku.isReady,
+            busy = app.packageName in uiState.busyPackages,
+            onDismiss = onDismissAppSheet,
+            onToggleFreeze = { onAppAction(app) },
+            onRemove = { onRemoveApp(app) },
+            onOpenApp = { onOpenApp(app) },
+        )
     }
 
     uiState.pendingFreeze?.let { pending ->
@@ -224,8 +254,204 @@ fun MainScreen(
             onDismiss = onDismissFreeze,
         )
     }
+
     if (uiState.showInfoDialog) {
         InfoDialog(onDismiss = { onShowInfo(false) })
+    }
+}
+
+private fun LazyGridScope.roomSection(
+    roomKey: String,
+    header: @Composable () -> Unit,
+    hint: String?,
+    apps: List<AppItem>,
+    inFrozenRoom: Boolean,
+    busyPackages: Set<String>,
+    onAppClick: (AppItem) -> Unit,
+    onAddApp: () -> Unit,
+) {
+    item(span = { GridItemSpan(maxLineSpan) }, key = "$roomKey-header") {
+        header()
+    }
+    if (hint != null) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "$roomKey-hint") {
+            RoomEmptyHint(text = hint)
+        }
+    }
+    items(
+        items = apps,
+        key = { app -> "$roomKey-${app.packageName}" },
+    ) { app ->
+        AppTile(
+            app = app,
+            inFrozenRoom = inFrozenRoom,
+            busy = app.packageName in busyPackages,
+            onClick = { onAppClick(app) },
+            modifier = Modifier.animateItem(),
+        )
+    }
+    item(key = "$roomKey-add") {
+        AddAppTile(
+            onClick = onAddApp,
+            modifier = Modifier.animateItem(),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddAppsScreen(
+    apps: List<AppItem>,
+    hasAnyApps: Boolean,
+    query: String,
+    showSystemApps: Boolean,
+    selection: Set<String>,
+    isLoading: Boolean,
+    onQueryChange: (String) -> Unit,
+    onShowSystemChange: (Boolean) -> Unit,
+    onToggleApp: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onBack: () -> Unit,
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = "Kembali",
+                        )
+                    }
+                },
+                title = { Text(text = "Tambah Aplikasi") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Button(
+                    onClick = onConfirm,
+                    enabled = selection.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .height(50.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(
+                        text = if (selection.isEmpty()) {
+                            "Pilih aplikasi untuk ditambahkan"
+                        } else {
+                            "Tambahkan ke beranda (${selection.size})"
+                        },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "search") {
+                AppSearchField(query = query, onQueryChange = onQueryChange)
+            }
+            item(key = "system-chip") {
+                SystemFilterChip(
+                    selected = showSystemApps,
+                    onSelectedChange = onShowSystemChange,
+                )
+            }
+            if (showSystemApps) {
+                item(key = "system-warning") {
+                    SystemAppsWarning()
+                }
+            }
+
+            when {
+                isLoading && !hasAnyApps -> {
+                    item(key = "loading") {
+                        LoadingBox()
+                    }
+                }
+
+                !hasAnyApps -> {
+                    item(key = "no-apps") {
+                        EmptyState(
+                            title = "Belum ada aplikasi",
+                            description = "Daftar aplikasi akan muncul di sini.",
+                        )
+                    }
+                }
+
+                apps.isEmpty() -> {
+                    item(key = "empty") {
+                        val title: String
+                        val description: String
+                        when {
+                            query.isNotBlank() -> {
+                                title = "Tidak ada aplikasi yang cocok"
+                                description = "Coba ubah kata kunci atau tampilkan aplikasi sistem."
+                            }
+
+                            showSystemApps -> {
+                                title = "Semua aplikasi sudah ada di beranda"
+                                description = "Semua aplikasi yang terpasang sudah ditambahkan."
+                            }
+
+                            else -> {
+                                title = "Tidak ada aplikasi baru"
+                                description = "Tekan \"Tampilkan aplikasi sistem\" untuk melihat " +
+                                    "aplikasi bawaan lainnya."
+                            }
+                        }
+                        EmptyState(title = title, description = description)
+                    }
+                }
+
+                else -> {
+                    items(apps, key = { it.packageName }) { app ->
+                        PickerAppRow(
+                            app = app,
+                            checked = app.packageName in selection,
+                            onToggle = { onToggleApp(app.packageName) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadingBox(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 56.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator()
+            Text(
+                text = "Memuat aplikasi…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -272,10 +498,16 @@ val sampleMainUiState = MainUiState(
             icon = null,
         ),
     ),
+    managedPackages = setOf(
+        "com.whatsapp",
+        "com.gojek.app",
+        "com.instagram.android",
+        "com.spotify.music",
+    ),
 )
 
-@Preview(name = "Light", showBackground = true, heightDp = 760)
-@Preview(name = "Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 760)
+@Preview(name = "Light", showBackground = true, heightDp = 820)
+@Preview(name = "Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, heightDp = 820)
 @Composable
 private fun MainScreenPreview() {
     BekuTheme(dynamicColor = false) {

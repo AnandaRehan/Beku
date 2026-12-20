@@ -1,5 +1,6 @@
 package com.ehan.beku
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -65,21 +66,33 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
     MainScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onQueryChange = viewModel::onQueryChange,
-        onFilterChange = viewModel::onFilterChange,
-        onShowSystemChange = viewModel::onShowSystemChange,
         onRefresh = viewModel::onRefresh,
         onRequestShizukuPermission = viewModel::onRequestShizukuPermission,
         onOpenShizuku = openShizuku,
         onInstallShizuku = { openUrl(context, SHIZUKU_DOWNLOAD_URL) },
+        onOpenPicker = viewModel::onOpenPicker,
+        onClosePicker = viewModel::onClosePicker,
+        onPickerQueryChange = viewModel::onPickerQueryChange,
+        onPickerShowSystemChange = viewModel::onPickerShowSystemChange,
+        onPickerToggleApp = viewModel::onPickerToggleApp,
+        onConfirmPicker = viewModel::onConfirmPicker,
+        onAppClick = viewModel::onAppClick,
+        onDismissAppSheet = viewModel::onDismissAppSheet,
         onAppAction = viewModel::onAppAction,
+        onRemoveApp = viewModel::onRemoveApp,
+        onOpenApp = { app -> openApp(context, app.packageName) },
         onConfirmFreeze = viewModel::onConfirmFreeze,
         onDismissFreeze = viewModel::onDismissPendingFreeze,
         onShowInfo = viewModel::onShowInfo,
     )
 }
 
-private fun openUrl(context: android.content.Context, url: String) {
+private fun openApp(context: Context, packageName: String) {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+private fun openUrl(context: Context, url: String) {
     runCatching {
         context.startActivity(
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

@@ -10,8 +10,14 @@ Jetpack Compose (Material 3).
 
 ## Fitur
 
-- Daftar aplikasi terpasang (ikon, nama, dan nama paket) dengan pencarian dan filter
-  **Semua / Aktif / Dibekukan**.
+- **Beranda dua ruangan** bergaya grid seperti Multi Run: **Ruangan Aktif** untuk aplikasi
+  yang sedang aktif dan **Ruangan Beku** untuk aplikasi yang dibekukan. Ikon aplikasi
+  berpindah ruangan otomatis mengikuti statusnya.
+- Beranda hanya menampilkan aplikasi yang **kamu tambahkan sendiri** lewat tombol
+  **Tambah aplikasi** (halaman pemilih dengan pencarian dan opsi aplikasi sistem). Daftar
+  aplikasi yang ditambahkan tersimpan permanen di perangkat.
+- Ketuk aplikasi di beranda untuk membuka panel aksi: **Bekukan aplikasi**, **Aktifkan
+  aplikasi**, **Buka**, atau **Keluarkan** dari beranda.
 - **Bekukan** aplikasi: aplikasi dihentikan paksa (`am force-stop`) lalu dinonaktifkan
   (`pm disable-user`), sehingga berhenti berjalan dan ikonnya hilang dari launcher.
 - **Aktifkan** kembali aplikasi yang dibekukan (`pm enable`).
@@ -19,9 +25,9 @@ Jetpack Compose (Material 3).
   - Shizuku belum terpasang → tombol untuk membuka halaman unduhan.
   - Shizuku belum berjalan → tombol untuk membuka aplikasi Shizuku.
   - Izin belum diberikan → tombol **Beri Izin**.
-  - Sudah terhubung → menampilkan mode **ADB (shell)** atau **ROOT**.
-- Filter opsional untuk menampilkan aplikasi sistem, dengan peringatan sebelum membekukan.
-- Dialog konfirmasi sebelum membekukan, snackbar hasil operasi, tarik/tekan tombol muat ulang.
+  - Sudah terhubung → menampilkan pill ringkas mode **ADB (shell)** atau **ROOT**.
+- Dialog konfirmasi sebelum membekukan (termasuk peringatan untuk aplikasi sistem),
+  snackbar hasil operasi, tombol muat ulang, dan dialog info cara menyiapkan Shizuku.
 - Tampilan Material 3 dengan tema terang/gelap + dynamic color.
 
 ## Cara kerja
@@ -57,7 +63,10 @@ dan keyboard default yang sedang aktif.
      adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh
      ```
 3. Buka Beku, tekan **Beri Izin**, lalu izinkan akses Shizuku.
-4. Pilih aplikasi yang ingin dibekukan, tekan **Bekukan**, dan konfirmasi.
+4. Tekan **Tambah aplikasi**, pilih aplikasi yang ingin dipantau di beranda, lalu tekan
+   **Tambahkan ke beranda**.
+5. Ketuk aplikasi di **Ruangan Aktif**, pilih **Bekukan aplikasi**, dan konfirmasi. Aplikasi
+   pindah ke **Ruangan Beku**; ketuk lagi untuk mengaktifkannya kembali.
 
 ## Build
 
@@ -101,16 +110,17 @@ app/src/main/java/com/ehan/beku/
   BekuApp.kt                 # Application: registrasi listener Shizuku
   MainActivity.kt            # entry point + MainRoute
   data/
-    AppItem.kt               # model + filter aplikasi (pure, ada unit test)
+    AppItem.kt               # model + pembagian ruangan & filter picker (pure, ada unit test)
     AppRepository.kt         # baca daftar aplikasi & status beku dari PackageManager
+    ManagedAppsStore.kt      # simpan daftar paket yang ditambahkan ke beranda
     ShizukuController.kt     # state koneksi & izin Shizuku
     AppFreezer.kt            # eksekusi perintah beku/aktifkan lewat Shizuku
   ui/main/
-    MainScreen.kt            # layar utama (stateless) + preview
-    MainComponents.kt        # kartu status, daftar aplikasi, dialog
+    MainScreen.kt            # beranda dua ruangan + layar Tambah Aplikasi (stateless) + preview
+    MainComponents.kt        # tile aplikasi, kartu status, panel aksi, dialog, picker
     MainViewModel.kt         # state & aksi
   ui/theme/                  # Color, Type, Theme
-app/src/test/                # unit test + screenshot test
+app/src/test/                # unit test (RoomsTest) + screenshot test
 gradle/libs.versions.toml    # version catalog
 .github/workflows/           # build-debug.yml, build-release.yml
 ```
@@ -118,8 +128,10 @@ gradle/libs.versions.toml    # version catalog
 ## Catatan & batasan
 
 - Hanya aplikasi dengan pengguna saat ini (`--user` milik proses Beku) yang dikelola.
-- Beberapa aplikasi sistem/launcher OEM bisa saja tetap muncul atau menolak dinonaktifkan,
-  tergantung kebijakan ROM. Pesan error dari `pm` akan ditampilkan di snackbar.
+- Aplikasi yang sedang dibekukan perlu diaktifkan dulu sebelum bisa dikeluarkan dari
+  beranda, agar tidak ada aplikasi nonaktif yang "hilang" tanpa bisa diaktifkan kembali.
+- Aplikasi sistem/launcher OEM bisa saja tetap muncul atau menolak dinonaktifkan, tergantung
+  kebijakan ROM. Pesan error dari `pm` akan ditampilkan di snackbar.
 - Jangan membekukan aplikasi yang sedang kamu butuhkan (mis. keyboard, launcher pihak ketiga,
   atau aplikasi pembayaran yang berjalan di latar). Kamu selalu bisa mengaktifkannya kembali
   lewat Beku atau `pm enable` via ADB.

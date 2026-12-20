@@ -3,15 +3,15 @@ package com.ehan.beku.ui.main
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.ehan.beku.data.AppFilter
 import com.ehan.beku.data.AppFreezer
 import com.ehan.beku.data.AppItem
 import com.ehan.beku.data.AppRepository
-import com.ehan.beku.data.AppStatusCounts
+import com.ehan.beku.data.AppRooms
+import com.ehan.beku.data.ManagedAppsStore
 import com.ehan.beku.data.ShizukuController
 import com.ehan.beku.data.ShizukuState
-import com.ehan.beku.data.countAppStatuses
-import com.ehan.beku.data.filterAppItems
+import com.ehan.beku.data.buildAppRooms
+import com.ehan.beku.data.filterPickerApps
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,27 +30,37 @@ data class PendingFreeze(
 data class MainUiState(
     val shizuku: ShizukuState = ShizukuState(),
     val apps: List<AppItem> = emptyList(),
-    val query: String = "",
-    val filter: AppFilter = AppFilter.ALL,
-    val showSystemApps: Boolean = false,
+    /** Packages the user added to the home rooms (persisted). */
+    val managedPackages: Set<String> = emptySet(),
+    val pickerQuery: String = "",
+    val pickerShowSystemApps: Boolean = false,
+    val pickerSelection: Set<String> = emptySet(),
     val isLoading: Boolean = false,
     val busyPackages: Set<String> = emptySet(),
     val pendingFreeze: PendingFreeze? = null,
+    val selectedPackage: String? = null,
+    val showPicker: Boolean = false,
     val showInfoDialog: Boolean = false,
 ) {
-    val visibleApps: List<AppItem>
-        get() = filterAppItems(apps, query, filter, showSystemApps)
+    val rooms: AppRooms
+        get() = buildAppRooms(apps, managedPackages)
 
-    val counts: AppStatusCounts
-        get() = countAppStatuses(apps, showSystemApps)
+    val pickerApps: List<AppItem>
+        get() = filterPickerApps(apps, managedPackages, pickerQuery, pickerShowSystemApps)
+
+    val selectedApp: AppItem?
+        get() = selectedPackage?.let { pkg -> apps.firstOrNull { it.packageName == pkg } }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = AppRepository(application)
     private val freezer = AppFreezer()
+    private val managedStore = ManagedAppsStore(application)
 
-    private val _uiState = MutableStateFlow(MainUiState())
+    private val _uiState = MutableStateFlow(
+        MainUiState(managedPackages = managedStore.load()),
+    )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val _messages = Channel<String>(Channel.BUFFERED)
@@ -82,18 +92,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadApps()
     }
 
-    fun onQueryChange(value: String) {
-        _uiState.update { it.copy(query = value) }
-    }
-
-    fun onFilterChange(filter: AppFilter) {
-        _uiState.update { it.copy(filter = filter) }
-    }
-
-    fun onShowSystemChange(show: Boolean) {
-        _uiState.update { it.copy(showSystemApps = show) }
-    }
-
     fun onShowInfo(show: Boolean) {
         _uiState.update { it.copy(showInfoDialog = show) }
     }
@@ -106,6 +104,103 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- Home tiles ---
+
+    fun onAppClick(app: AppItem) {
+        _uiState.update { it.copy(selectedPackage = app.packageName) }
+    }
+
+    fun onDismissAppSheet() {
+        _uiState.update { it.copy(selectedPackage = null) }
+    }
+
+    fun onRemoveApp(app: AppItem) {
+        if (app.isFrozen) {
+            _messages.trySend("Aktifkan dulu ${app.label} untuk mengeluarkan dari beranda.")
+            return
+        }
+        if (app.packageName in _uiState.value.busyPackages) return
+        val updated = _uiState.value.managedPackages - app.packageName
+        managedStore.save(updated)
+        _uiState.update {
+            it.copy(
+                managedPackages = updated,
+                selectedPackage = null,
+            )
+        }
+        _messages.trySend("${app.label} dikeluarkan dari beranda.")
+    }
+
+    // --- Add-app picker ---
+
+    fun onOpenPicker() {
+        _uiState.update {
+            it.copy(
+                showPicker = true,
+                pickerQuery = "",
+                pickerShowSystemApps = false,
+                pickerSelection = emptySet(),
+            )
+        }
+    }
+
+    fun onClosePicker() {
+        _uiState.update {
+            it.copy(
+                showPicker = false,
+                pickerQuery = "",
+                pickerShowSystemApps = false,
+                pickerSelection = emptySet(),
+            )
+        }
+    }
+
+    fun onPickerQueryChange(value: String) {
+        _uiState.update { it.copy(pickerQuery = value) }
+    }
+
+    fun onPickerShowSystemChange(show: Boolean) {
+        _uiState.update { it.copy(pickerShowSystemApps = show) }
+    }
+
+    fun onPickerToggleApp(packageName: String) {
+        _uiState.update { state ->
+            if (packageName in state.managedPackages) return@update state
+            val selection = if (packageName in state.pickerSelection) {
+                state.pickerSelection - packageName
+            } else {
+                state.pickerSelection + packageName
+            }
+            state.copy(pickerSelection = selection)
+        }
+    }
+
+    fun onConfirmPicker() {
+        val state = _uiState.value
+        val available = state.apps.map { it.packageName }.toSet()
+        val selected = state.pickerSelection.intersect(available) - state.managedPackages
+        if (selected.isEmpty()) return
+
+        val updated = state.managedPackages + selected
+        managedStore.save(updated)
+        _uiState.update {
+            it.copy(
+                managedPackages = updated,
+                showPicker = false,
+                pickerQuery = "",
+                pickerShowSystemApps = false,
+                pickerSelection = emptySet(),
+            )
+        }
+        val message = when (selected.size) {
+            1 -> "${state.apps.first { it.packageName == selected.first() }.label} ditambahkan ke beranda."
+            else -> "${selected.size} aplikasi ditambahkan ke beranda."
+        }
+        _messages.trySend(message)
+    }
+
+    // --- Freeze / unfreeze ---
+
     fun onAppAction(app: AppItem) {
         val state = _uiState.value
         if (!state.shizuku.isReady) {
@@ -115,10 +210,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (app.packageName in state.busyPackages) return
 
         if (app.isFrozen) {
+            _uiState.update { it.copy(selectedPackage = null) }
             performAction(app.packageName, app.label, freeze = false)
         } else {
             _uiState.update {
                 it.copy(
+                    selectedPackage = null,
                     pendingFreeze = PendingFreeze(
                         packageName = app.packageName,
                         label = app.label,

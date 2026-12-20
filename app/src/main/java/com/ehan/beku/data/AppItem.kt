@@ -10,46 +10,42 @@ data class AppItem(
     val icon: ImageBitmap?,
 )
 
-enum class AppFilter {
-    ALL,
-    ACTIVE,
-    FROZEN,
+/** The two home rooms: apps that are active and apps that are frozen. */
+data class AppRooms(
+    val active: List<AppItem> = emptyList(),
+    val frozen: List<AppItem> = emptyList(),
+) {
+    val isEmpty: Boolean get() = active.isEmpty() && frozen.isEmpty()
 }
 
-data class AppStatusCounts(
-    val total: Int = 0,
-    val active: Int = 0,
-    val frozen: Int = 0,
-)
+/**
+ * Splits the added ([managedPackages]) apps into the two rooms according to
+ * their real enabled state. Apps that were not added are not shown.
+ */
+fun buildAppRooms(apps: List<AppItem>, managedPackages: Set<String>): AppRooms {
+    val managed = apps.filter { it.packageName in managedPackages }
+    return AppRooms(
+        active = managed.filter { !it.isFrozen },
+        frozen = managed.filter { it.isFrozen },
+    )
+}
 
-/** Pure filter used by the UI and covered by unit tests. */
-fun filterAppItems(
+/**
+ * Pure filter for the add-app picker: installed apps that have not been added
+ * yet, optionally including system apps, narrowed by the search query.
+ */
+fun filterPickerApps(
     apps: List<AppItem>,
+    managedPackages: Set<String>,
     query: String,
-    filter: AppFilter,
     showSystemApps: Boolean,
 ): List<AppItem> {
     val normalizedQuery = query.trim().lowercase()
     return apps.filter { app ->
-        val matchesVisibility = showSystemApps || !app.isSystem
-        val matchesFilter = when (filter) {
-            AppFilter.ALL -> true
-            AppFilter.ACTIVE -> !app.isFrozen
-            AppFilter.FROZEN -> app.isFrozen
-        }
-        val matchesQuery = normalizedQuery.isEmpty() ||
-            app.label.lowercase().contains(normalizedQuery) ||
-            app.packageName.lowercase().contains(normalizedQuery)
-        matchesVisibility && matchesFilter && matchesQuery
+        app.packageName !in managedPackages &&
+            (showSystemApps || !app.isSystem) &&
+            (normalizedQuery.isEmpty() ||
+                app.label.lowercase().contains(normalizedQuery) ||
+                app.packageName.lowercase().contains(normalizedQuery))
     }
-}
-
-fun countAppStatuses(apps: List<AppItem>, showSystemApps: Boolean): AppStatusCounts {
-    val pool = if (showSystemApps) apps else apps.filter { !it.isSystem }
-    val frozen = pool.count { it.isFrozen }
-    return AppStatusCounts(
-        total = pool.size,
-        active = pool.size - frozen,
-        frozen = frozen,
-    )
 }
