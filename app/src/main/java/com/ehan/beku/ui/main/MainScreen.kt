@@ -1,6 +1,7 @@
 package com.ehan.beku.ui.main
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,10 +38,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ehan.beku.R
@@ -100,49 +111,123 @@ fun MainScreen(
         return
     }
 
+    val gridState = rememberLazyGridState()
+    val focusManager = LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
+    var topBarSearchActive by remember { mutableStateOf(false) }
+    val hasHomeSearch = uiState.managedPackages.isNotEmpty() && !uiState.selectionMode
+    val searchScrolledAway by remember(gridState, hasHomeSearch) {
+        derivedStateOf {
+            if (!hasHomeSearch) return@derivedStateOf false
+            val visibleItems = gridState.layoutInfo.visibleItemsInfo
+            visibleItems.isNotEmpty() && visibleItems.none { it.key == "home-search" }
+        }
+    }
+    var previousHomeQuery by remember { mutableStateOf(uiState.homeQuery) }
+
+    LaunchedEffect(hasHomeSearch) {
+        if (!hasHomeSearch) {
+            topBarSearchActive = false
+        }
+    }
+
+    LaunchedEffect(topBarSearchActive) {
+        if (topBarSearchActive) {
+            searchFocusRequester.requestFocus()
+        }
+    }
+
+    LaunchedEffect(uiState.homeQuery) {
+        if (topBarSearchActive && previousHomeQuery != uiState.homeQuery) {
+            gridState.scrollToItem(0)
+        }
+        previousHomeQuery = uiState.homeQuery
+    }
+
+    BackHandler(enabled = topBarSearchActive) {
+        topBarSearchActive = false
+        focusManager.clearFocus()
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    if (uiState.selectionMode) {
-                        IconButton(onClick = onCancelSelection) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = "Batalkan pilihan",
-                            )
+                    when {
+                        uiState.selectionMode -> {
+                            IconButton(onClick = onCancelSelection) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = "Batalkan pilihan",
+                                )
+                            }
+                        }
+
+                        topBarSearchActive -> {
+                            IconButton(
+                                onClick = {
+                                    topBarSearchActive = false
+                                    focusManager.clearFocus()
+                                },
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_arrow_back),
+                                    contentDescription = "Tutup pencarian",
+                                )
+                            }
                         }
                     }
                 },
                 title = {
-                    if (uiState.selectionMode) {
-                        Text(text = "Pilih aplikasi")
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(36.dp),
+                    when {
+                        uiState.selectionMode -> {
+                            Text(text = "Pilih aplikasi")
+                        }
+
+                        topBarSearchActive -> {
+                            AppSearchField(
+                                query = uiState.homeQuery,
+                                onQueryChange = onHomeQueryChange,
+                                placeholder = "Cari di beranda…",
+                                modifier = Modifier.focusRequester(searchFocusRequester),
+                            )
+                        }
+
+                        searchScrolledAway -> {
+                            TopBarSearchPill(
+                                query = uiState.homeQuery,
+                                onClick = { topBarSearchActive = true },
+                            )
+                        }
+
+                        else -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_snowflake),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_snowflake),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
+                                Text(text = "Beku", style = MaterialTheme.typography.titleLarge)
                             }
-                            Text(text = "Beku", style = MaterialTheme.typography.titleLarge)
                         }
                     }
                 },
                 actions = {
-                    if (!uiState.selectionMode) {
+                    if (!uiState.selectionMode && !topBarSearchActive) {
                         FilledTonalIconButton(onClick = onOpenPicker) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_add),
@@ -193,6 +278,7 @@ fun MainScreen(
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
+            state = gridState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
@@ -372,6 +458,46 @@ fun MainScreen(
     }
 }
 
+@Composable
+private fun TopBarSearchPill(
+    query: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = "Cari di beranda",
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = query.ifBlank { "Cari di beranda…" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (query.isBlank()) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 private fun LazyGridScope.roomSection(
     roomKey: String,
     header: @Composable () -> Unit,
@@ -468,81 +594,87 @@ fun AddAppsScreen(
             }
         },
     ) { innerPadding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "search") {
-                AppSearchField(query = query, onQueryChange = onQueryChange)
-            }
-            item(key = "system-chip") {
-                SystemFilterChip(
-                    selected = showSystemApps,
-                    onSelectedChange = onShowSystemChange,
-                )
-            }
-            if (showSystemApps) {
-                item(key = "system-warning") {
-                    SystemAppsWarning()
+            AppSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "system-chip") {
+                    SystemFilterChip(
+                        selected = showSystemApps,
+                        onSelectedChange = onShowSystemChange,
+                    )
                 }
-            }
-
-            when {
-                isLoading && !hasAnyApps -> {
-                    item(key = "loading") {
-                        LoadingBox()
+                if (showSystemApps) {
+                    item(key = "system-warning") {
+                        SystemAppsWarning()
                     }
                 }
 
-                !hasAnyApps -> {
-                    item(key = "no-apps") {
-                        EmptyState(
-                            title = "Belum ada aplikasi",
-                            description = "Daftar aplikasi akan muncul di sini.",
-                        )
-                    }
-                }
-
-                apps.isEmpty() -> {
-                    item(key = "empty") {
-                        val title: String
-                        val description: String
-                        when {
-                            query.isNotBlank() -> {
-                                title = "Tidak ada aplikasi yang cocok"
-                                description = "Coba ubah kata kunci atau tampilkan aplikasi sistem."
-                            }
-
-                            showSystemApps -> {
-                                title = "Semua aplikasi sudah ada di beranda"
-                                description = "Semua aplikasi yang terpasang sudah ditambahkan."
-                            }
-
-                            else -> {
-                                title = "Tidak ada aplikasi baru"
-                                description = "Tekan \"Tampilkan aplikasi sistem\" untuk melihat " +
-                                    "aplikasi bawaan lainnya."
-                            }
+                when {
+                    isLoading && !hasAnyApps -> {
+                        item(key = "loading") {
+                            LoadingBox()
                         }
-                        EmptyState(title = title, description = description)
                     }
-                }
 
-                else -> {
-                    items(
-                        items = apps,
-                        key = { it.packageName },
-                        contentType = { "picker-row" },
-                    ) { app ->
-                        PickerAppRow(
-                            app = app,
-                            checked = app.packageName in selection,
-                            onToggle = { onToggleApp(app.packageName) },
-                            modifier = Modifier.animateItem(),
-                        )
+                    !hasAnyApps -> {
+                        item(key = "no-apps") {
+                            EmptyState(
+                                title = "Belum ada aplikasi",
+                                description = "Daftar aplikasi akan muncul di sini.",
+                            )
+                        }
+                    }
+
+                    apps.isEmpty() -> {
+                        item(key = "empty") {
+                            val title: String
+                            val description: String
+                            when {
+                                query.isNotBlank() -> {
+                                    title = "Tidak ada aplikasi yang cocok"
+                                    description = "Coba ubah kata kunci atau tampilkan aplikasi sistem."
+                                }
+
+                                showSystemApps -> {
+                                    title = "Semua aplikasi sudah ada di beranda"
+                                    description = "Semua aplikasi yang terpasang sudah ditambahkan."
+                                }
+
+                                else -> {
+                                    title = "Tidak ada aplikasi baru"
+                                    description = "Tekan \"Tampilkan aplikasi sistem\" untuk melihat " +
+                                        "aplikasi bawaan lainnya."
+                                }
+                            }
+                            EmptyState(title = title, description = description)
+                        }
+                    }
+
+                    else -> {
+                        items(
+                            items = apps,
+                            key = { it.packageName },
+                            contentType = { "picker-row" },
+                        ) { app ->
+                            PickerAppRow(
+                                app = app,
+                                checked = app.packageName in selection,
+                                onToggle = { onToggleApp(app.packageName) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
                 }
             }
