@@ -9,6 +9,7 @@ import com.ehan.beku.data.AppRepository
 import com.ehan.beku.data.AppRooms
 import com.ehan.beku.data.AppSelection
 import com.ehan.beku.data.ManagedAppsStore
+import com.ehan.beku.data.Refreeze
 import com.ehan.beku.data.ShizukuController
 import com.ehan.beku.data.ShizukuState
 import com.ehan.beku.data.buildAppRooms
@@ -285,6 +286,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         busyPackages = current.busyPackages - app.packageName,
                     )
                 }
+                // Freeze it again automatically once it stops being used.
+                Refreeze.watch(getApplication(), app.packageName, app.label)
                 _launchRequests.trySend(app.packageName)
             } else {
                 _uiState.update {
@@ -556,6 +559,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = freezer.setFrozen(packageName, freeze)
 
             result.onSuccess {
+                if (freeze) Refreeze.cancel(getApplication(), packageName)
                 _uiState.update { state ->
                     state.copy(
                         apps = state.apps.map { app ->
@@ -623,6 +627,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val ready = !app.isFrozen || applyFrozen(app, freeze = false).isSuccess
                 if (ready) {
                     removed += app.packageName
+                    Refreeze.cancel(getApplication(), app.packageName)
                 } else {
                     failures += app.label
                 }
@@ -673,6 +678,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun applyFrozen(app: AppItem, freeze: Boolean): Result<Unit> {
         val result = freezer.setFrozen(app.packageName, freeze)
         if (result.isSuccess) {
+            if (freeze) Refreeze.cancel(getApplication(), app.packageName)
             _uiState.update { state ->
                 state.copy(
                     apps = state.apps.map { item ->
@@ -689,6 +695,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun removeManaged(packageName: String, message: String) {
+        Refreeze.cancel(getApplication(), packageName)
         val updated = _uiState.value.managedPackages - packageName
         managedStore.save(updated)
         _uiState.update {

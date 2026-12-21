@@ -1,19 +1,26 @@
 package com.ehan.beku
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,6 +49,9 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onResume()
@@ -103,13 +113,40 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
         onRequestBatchFreeze = viewModel::onRequestBatchFreeze,
         onBatchUnfreeze = viewModel::onBatchUnfreeze,
         onBatchRemove = viewModel::onBatchRemove,
-        onConfirmBatchFreeze = viewModel::onConfirmBatchFreeze,
+        onConfirmBatchFreeze = {
+            requestNotificationPermissionIfNeeded(context, notificationPermissionLauncher)
+            viewModel.onConfirmBatchFreeze()
+        },
         onDismissBatchFreeze = viewModel::onDismissBatchFreeze,
-        onConfirmFreeze = viewModel::onConfirmFreeze,
+        onConfirmFreeze = {
+            requestNotificationPermissionIfNeeded(context, notificationPermissionLauncher)
+            viewModel.onConfirmFreeze()
+        },
         onDismissFreeze = viewModel::onDismissPendingFreeze,
         onShowInfo = viewModel::onShowInfo,
         onToggleRoom = viewModel::onToggleRoom,
     )
+}
+
+/**
+ * Asks for notification permission the first time an app is frozen, because
+ * the auto-refreeze watcher needs a (quiet) foreground notification.
+ */
+private fun requestNotificationPermissionIfNeeded(
+    context: Context,
+    launcher: ActivityResultLauncher<String>,
+) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val prefs = context.getSharedPreferences("beku_refreeze", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 }
 
 private fun openApp(context: Context, packageName: String): Boolean {

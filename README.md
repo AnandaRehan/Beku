@@ -30,6 +30,9 @@ Jetpack Compose (Material 3).
 - **Aktifkan** kembali aplikasi yang dibekukan (`pm enable`).
 - **Buka** dan **Keluarkan** tetap tersedia untuk aplikasi yang dibekukan: aplikasi
   diaktifkan dulu, lalu dibuka atau dikeluarkan dari beranda.
+- **Beku lagi otomatis:** aplikasi yang dibuka dari Ruangan Beku dipantau sampai prosesnya
+  berhenti atau kartunya dihapus dari *recent apps*, lalu dibekukan kembali. Selama memantau,
+  muncul notifikasi senyap yang bisa dibatalkan kapan saja.
 - **Info** membuka halaman informasi aplikasi di pengaturan sistem.
 - Mode **Pilih** bersifat global: aplikasi dari Ruangan Aktif dan Ruangan Beku bisa dipilih
   bersamaan. Setiap ruangan punya tombol **Pilih semua** sendiri, dan bar aksi di bawah
@@ -132,6 +135,8 @@ app/src/main/java/com/ehan/beku/
     ManagedAppsStore.kt      # simpan daftar paket yang ditambahkan ke beranda
     ShizukuController.kt     # state koneksi & izin Shizuku
     AppFreezer.kt            # eksekusi perintah beku/aktifkan lewat Shizuku
+    RefreezeTracker.kt       # kapan aplikasi yang dibuka dibekukan lagi (pure, ada unit test)
+    RefreezeService.kt       # foreground service pemantau auto-beku
   ui/main/
     MainScreen.kt            # beranda dua ruangan + layar Tambah Aplikasi (stateless) + preview
     MainComponents.kt        # tile aplikasi, kartu status, panel aksi, dialog, picker
@@ -147,6 +152,11 @@ gradle/libs.versions.toml    # version catalog
 - Hanya aplikasi dengan pengguna saat ini (`--user` milik proses Beku) yang dikelola.
 - Aplikasi yang sedang dibekukan akan diaktifkan dulu sebelum dibuka atau dikeluarkan dari
   beranda. Jika aktivasi gagal, aplikasi tidak dibuka/dikeluarkan dan pesan error tampil.
+- Auto-beku memakai foreground service untuk memantau lewat Shizuku (`pidof` dan
+  `dumpsys activity recents`) tiap ±2 detik. Android tidak menyediakan callback saat aplikasi
+  dihapus dari *recent apps*, jadi pemantauan ini diperlukan; notifikasinya bisa dibatalkan
+  untuk menghentikan pemantauan. Jika Shizuku terputus di tengah pemantauan, aplikasi tidak
+  bisa dibekukan otomatis dan tetap aktif.
 - Aplikasi sistem/launcher OEM bisa saja tetap muncul atau menolak dinonaktifkan, tergantung
   kebijakan ROM. Contohnya MIUI menolak membekukan **Keamanan**
   (`com.miui.securitycenter`) dengan pesan `Cannot disable miui core packages`; Beku

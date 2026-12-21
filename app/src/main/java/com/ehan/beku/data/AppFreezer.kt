@@ -46,28 +46,32 @@ class AppFreezer {
             }
         }
 
-    private fun execShell(command: String): Pair<Int, String> {
-        val service = IShizukuService.Stub.asInterface(Shizuku.getBinder())
-            ?: error("Layanan Shizuku tidak tersedia")
-        val process = service.newProcess(arrayOf("sh"), null, null)
-
-        // Redirect stderr of every command into stdout so the whole result can be
-        // read in one go without risking a full stderr pipe.
-        ParcelFileDescriptor.AutoCloseOutputStream(process.outputStream).use { stdin ->
-            stdin.write("( $command ) 2>&1\n".toByteArray())
-        }
-        val output = ParcelFileDescriptor.AutoCloseInputStream(process.inputStream)
-            .bufferedReader()
-            .use { it.readText() }
-        runCatching {
-            ParcelFileDescriptor.AutoCloseInputStream(process.errorStream).close()
-        }
-        val exitCode = process.waitFor()
-        return exitCode to output
-    }
-
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
+}
+
+/**
+ * Runs [command] in a shell started by the Shizuku server and returns the exit
+ * code together with everything it printed (stderr is merged into stdout).
+ */
+internal fun execShell(command: String): Pair<Int, String> {
+    val service = IShizukuService.Stub.asInterface(Shizuku.getBinder())
+        ?: error("Layanan Shizuku tidak tersedia")
+    val process = service.newProcess(arrayOf("sh"), null, null)
+
+    // Redirect stderr of every command into stdout so the whole result can be
+    // read in one go without risking a full stderr pipe.
+    ParcelFileDescriptor.AutoCloseOutputStream(process.outputStream).use { stdin ->
+        stdin.write("( $command ) 2>&1\n".toByteArray())
+    }
+    val output = ParcelFileDescriptor.AutoCloseInputStream(process.inputStream)
+        .bufferedReader()
+        .use { it.readText() }
+    runCatching {
+        ParcelFileDescriptor.AutoCloseInputStream(process.errorStream).close()
+    }
+    val exitCode = process.waitFor()
+    return exitCode to output
 }
 
 /**
