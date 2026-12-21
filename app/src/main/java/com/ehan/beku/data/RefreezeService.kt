@@ -41,7 +41,7 @@ object Refreeze {
     fun cancel(context: Context, packageName: String) {
         val service = RefreezeService.instance
         if (service != null) {
-            service.cancel(packageName)
+            service.removeWatch(packageName)
         } else {
             // The service is not running; make sure a persisted watch is gone too.
             val store = RefreezeStore(context.applicationContext)
@@ -126,7 +126,7 @@ class RefreezeService : Service() {
             }
 
             ACTION_CANCEL -> {
-                intent.getStringExtra(EXTRA_PACKAGE)?.let(::cancel)
+                intent.getStringExtra(EXTRA_PACKAGE)?.let(::removeWatch)
             }
 
             ACTION_CANCEL_ALL -> {
@@ -154,7 +154,7 @@ class RefreezeService : Service() {
         super.onDestroy()
     }
 
-    internal fun cancel(packageName: String) {
+    internal fun removeWatch(packageName: String) {
         val removed = synchronized(watches) { watches.remove(packageName) } != null
         if (!removed) {
             // Remove a persisted entry even if this instance did not have it.
@@ -180,7 +180,7 @@ class RefreezeService : Service() {
                 for (packageName in snapshot) {
                     val watch = synchronized(watches) { watches[packageName] } ?: continue
                     if (watch.tracker.isExpired()) {
-                        cancel(packageName)
+                        removeWatch(packageName)
                         continue
                     }
 
@@ -202,10 +202,10 @@ class RefreezeService : Service() {
                     if (watch.tracker.observe(presence) == RefreezeDecision.FREEZE) {
                         val result = AppFreezer().setFrozen(packageName, true)
                         if (result.isSuccess) {
-                            cancel(packageName)
+                            removeWatch(packageName)
                         } else {
                             watch.failures += 1
-                            if (watch.failures >= MAX_FREEZE_ATTEMPTS) cancel(packageName)
+                            if (watch.failures >= MAX_FREEZE_ATTEMPTS) removeWatch(packageName)
                         }
                     }
                 }
