@@ -148,7 +148,11 @@ gradle/libs.versions.toml    # version catalog
 - Aplikasi yang sedang dibekukan akan diaktifkan dulu sebelum dibuka atau dikeluarkan dari
   beranda. Jika aktivasi gagal, aplikasi tidak dibuka/dikeluarkan dan pesan error tampil.
 - Aplikasi sistem/launcher OEM bisa saja tetap muncul atau menolak dinonaktifkan, tergantung
-  kebijakan ROM. Pesan error dari `pm` akan ditampilkan di snackbar.
+  kebijakan ROM. Contohnya MIUI menolak membekukan **Keamanan**
+  (`com.miui.securitycenter`) dengan pesan `Cannot disable miui core packages`; Beku
+  menampilkan ringkasan error yang ramah, bukan stack trace penuh.
+- Pesan error dari `pm` ditampilkan di snackbar. Stack trace Java dipangkas agar tidak
+  menutupi layar.
 - Jangan membekukan aplikasi yang sedang kamu butuhkan (mis. keyboard, launcher pihak ketiga,
   atau aplikasi pembayaran yang berjalan di latar). Kamu selalu bisa mengaktifkannya kembali
   lewat Beku atau `pm enable` via ADB.

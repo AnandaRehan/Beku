@@ -41,7 +41,7 @@ class AppFreezer {
                     output.contains("Failure", ignoreCase = true)
 
                 if (failed) {
-                    error(output.ifBlank { "Perintah gagal (kode keluar $exitCode)" }.trim())
+                    error(summarizeShellFailure(output, exitCode))
                 }
             }
         }
@@ -69,3 +69,40 @@ class AppFreezer {
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
 }
+
+/**
+ * Turns `pm`/`sh` output into a short, user-facing message. A full Java stack
+ * trace is useful in logcat but terrible in a snackbar, so keep the exception
+ * line and drop the frames.
+ */
+internal fun summarizeShellFailure(output: String, exitCode: Int): String {
+    val lines = output.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+    if (lines.isEmpty()) return "Perintah gagal (kode keluar $exitCode)"
+
+    val joined = lines.joinToString("\n")
+    when {
+        joined.contains("Cannot disable miui core packages", ignoreCase = true) ->
+            return "Aplikasi inti MIUI tidak bisa dibekukan."
+
+        joined.contains("Cannot disable a protected package", ignoreCase = true) ->
+            return "Aplikasi ini dilindungi sistem dan tidak bisa dibekukan."
+    }
+
+    val detail = lines.firstOrNull { line ->
+        line.startsWith("java.lang.") || line.contains("Exception:")
+    } ?: lines.firstOrNull { line ->
+        line.startsWith("Failure") || line.startsWith("Error")
+    } ?: lines.first()
+
+    val cleaned = detail.removePrefix("java.lang.")
+    return if (cleaned.length > MAX_ERROR_LENGTH) {
+        cleaned.take(MAX_ERROR_LENGTH - 1) + "…"
+    } else {
+        cleaned
+    }
+}
+
+private const val MAX_ERROR_LENGTH = 180
