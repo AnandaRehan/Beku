@@ -171,6 +171,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Shizuku: API + provider that receives the binder from the Shizuku/Sui server.
     implementation(libs.shizuku.api)

@@ -1,3 +1,12 @@
 <resources>
     <style name="Theme.Beku" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Invisible trampoline for the widget: no preview, no animation. -->
+    <style name="Theme.Beku.Transparent" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

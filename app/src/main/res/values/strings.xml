@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Beku</string>
     <string name="launcher_name">Beku</string>
+    <string name="widget_description">Aplikasi favorit yang dibekukan, siap dibuka dengan sekali ketuk.</string>
 </resources>

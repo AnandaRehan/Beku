@@ -32,13 +32,30 @@ Jetpack Compose (Material 3).
   diaktifkan dulu, lalu dibuka atau dikeluarkan dari beranda.
 - **Beku lagi otomatis:** aplikasi yang dibuka dari Ruangan Beku dipantau sampai prosesnya
   berhenti atau kartunya dihapus dari *recent apps*, lalu dibekukan kembali. Selama memantau,
-  muncul notifikasi senyap yang bisa dibatalkan kapan saja.
+  muncul notifikasi senyap yang bisa dibatalkan kapan saja. Fitur ini bisa dimatikan lewat
+  Pengaturan.
+- **Auto-freeze aplikasi lama:** aplikasi di beranda yang tidak dibuka selama periode tertentu
+  (default 30 hari; pilihan 7/14/30/60/90 hari) dibekukan otomatis sekali sehari lewat
+  WorkManager saat Shizuku aktif. Memerlukan **Akses penggunaan** Android, dan bisa dijalankan
+  manual lewat **Periksa sekarang** di Pengaturan. Aplikasi sistem, aplikasi yang masih
+  berjalan, aplikasi yang sedang dibekukan, dan daftar **Jangan bekukan** selalu dilewati.
+  Setelah auto-freeze, muncul notifikasi ringkasan dengan tombol **Batalkan** untuk
+  mengaktifkan kembali batch terakhir.
+- **Widget favorit 4x2:** widget beranda bergaya folder berisi maksimal 8 aplikasi favorit.
+  Ketuk ikon untuk langsung mengaktifkan (jika beku), membuka aplikasi, dan memulai pemantauan
+  auto-beku. Ikon aplikasi beku tampil hitam-putih, sedangkan yang aktif berwarna. Slot kosong
+  atau header widget membuka Pengaturan.
+- **Pengaturan:** layar pengaturan berisi status Shizuku/izin notifikasi/akses penggunaan,
+  tombol pintas ke pengaturan sistem, sakelar auto-beku dan auto-freeze, pilihan periode,
+  daftar pengecualian, favorit widget, ringkasan notifikasi, serta About Beku.
 - **Info** membuka halaman informasi aplikasi di pengaturan sistem.
 - Mode **Pilih** bersifat global: aplikasi dari Ruangan Aktif dan Ruangan Beku bisa dipilih
   bersamaan. Setiap ruangan punya tombol **Pilih semua** sendiri, dan bar aksi di bawah
   menyediakan **Bekukan**, **Aktifkan**, serta **Keluarkan** untuk semua aplikasi terpilih.
   Pembekuan massal meminta konfirmasi; pengeluaran massal mengaktifkan aplikasi beku dulu
   sebelum mengeluarkannya.
+- **Pengaturan** dibuka lewat ikon roda gigi di app bar; halaman About dan panduan Shizuku
+  juga pindah ke sana.
 - Status koneksi Shizuku langsung di layar utama:
   - Shizuku belum terpasang → tombol untuk membuka halaman unduhan.
   - Shizuku belum berjalan → tombol untuk membuka aplikasi Shizuku.
@@ -137,12 +154,23 @@ app/src/main/java/com/ehan/beku/
     AppFreezer.kt            # eksekusi perintah beku/aktifkan lewat Shizuku
     RefreezeTracker.kt       # kapan aplikasi yang dibuka dibekukan lagi (pure, ada unit test)
     RefreezeService.kt       # foreground service pemantau auto-beku
+    BekuSettings.kt          # simpan pengaturan (auto-beku, auto-freeze, widget, dll.)
+    UsageAccess.kt           # cek & buka izin Akses penggunaan
+    AutoFreezePolicy.kt      # aturan kelayakan auto-freeze (pure, ada unit test)
+    AutoFreezeRunner.kt      # cari aplikasi lama tidak dipakai lalu bekukan via Shizuku
+    AutoFreezeWorker.kt      # WorkManager harian + AutoFreezeScheduler
+    AutoFreezeNotifier.kt    # notifikasi ringkasan + tombol Batalkan
+    AutoFreezeUndoReceiver.kt # aktifkan kembali batch auto-freeze terakhir
+  widget/
+    FreezeWidgetProvider.kt  # widget favorit 4x2 (ikon beku hitam-putih)
+    FreezerLaunchActivity.kt # trampoline ketuk ikon widget
   ui/main/
     MainScreen.kt            # beranda dua ruangan + layar Tambah Aplikasi (stateless) + preview
+    SettingsScreen.kt        # layar Pengaturan
     MainComponents.kt        # tile aplikasi, kartu status, panel aksi, dialog, picker
     MainViewModel.kt         # state & aksi
   ui/theme/                  # Color, Type, Theme
-app/src/test/                # unit test (RoomsTest) + screenshot test
+app/src/test/                # unit test (RoomsTest, AutoFreezePolicy, dll.) + screenshot test
 gradle/libs.versions.toml    # version catalog
 .github/workflows/           # build-debug.yml, build-release.yml
 ```
@@ -167,7 +195,12 @@ gradle/libs.versions.toml    # version catalog
   atau aplikasi pembayaran yang berjalan di latar). Kamu selalu bisa mengaktifkannya kembali
   lewat Beku atau `pm enable` via ADB.
 - Aplikasi ini didistribusikan di luar Play Store; `QUERY_ALL_PACKAGES` diperlukan untuk
-  membaca seluruh daftar aplikasi terpasang.
+  membaca seluruh daftar aplikasi terpasang. Auto-freeze opsional memakai izin **Akses
+  penggunaan** (`PACKAGE_USAGE_STATS`) dan hanya berjalan jika izin itu diberikan; tanpa izin
+  tersebut fitur lain tetap berfungsi.
+- Auto-freeze berjalan sebagai pekerjaan periodik harian WorkManager. Android/ROM dapat
+  menunda atau membatalkan eksekusi latar (mis. penghemat baterai agresif), jadi waktu
+  eksekusi tidak dijamin tepat. Tombol **Periksa sekarang** dapat dipakai kapan saja.
 
 ## CI
 

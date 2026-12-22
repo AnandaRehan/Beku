@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.ehan.beku.MainActivity
 import com.ehan.beku.R
+import com.ehan.beku.widget.FreezeWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +32,7 @@ import kotlinx.coroutines.launch
  */
 object Refreeze {
     fun watch(context: Context, packageName: String, label: String) {
+        if (!SettingsStore(context).load().autoRefreezeEnabled) return
         val intent = Intent(context.applicationContext, RefreezeService::class.java)
             .setAction(RefreezeService.ACTION_WATCH)
             .putExtra(RefreezeService.EXTRA_PACKAGE, packageName)
@@ -46,6 +48,15 @@ object Refreeze {
             // The service is not running; make sure a persisted watch is gone too.
             val store = RefreezeStore(context.applicationContext)
             store.save(store.load() - packageName)
+        }
+    }
+
+    fun cancelAll(context: Context) {
+        val service = RefreezeService.instance
+        if (service != null) {
+            service.removeAllWatches()
+        } else {
+            RefreezeStore(context.applicationContext).save(emptySet())
         }
     }
 }
@@ -94,6 +105,10 @@ class RefreezeService : Service() {
         super.onCreate()
         instance = this
         store = RefreezeStore(this)
+        if (!SettingsStore(this).load().autoRefreezeEnabled) {
+            store.save(emptySet())
+            return
+        }
         store.load().forEach { packageName ->
             // Restored watches resume polling from the start; the tracker's
             // launch grace also covers the moment the service was restarted.
@@ -109,6 +124,10 @@ class RefreezeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!SettingsStore(this).load().autoRefreezeEnabled) {
+            removeAllWatches()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_WATCH -> {
                 val packageName = intent.getStringExtra(EXTRA_PACKAGE)
@@ -130,8 +149,7 @@ class RefreezeService : Service() {
             }
 
             ACTION_CANCEL_ALL -> {
-                synchronized(watches) { watches.clear() }
-                persist()
+                removeAllWatches()
             }
         }
 
@@ -169,6 +187,12 @@ class RefreezeService : Service() {
         }
     }
 
+    internal fun removeAllWatches() {
+        synchronized(watches) { watches.clear() }
+        persist()
+        stopWatching()
+    }
+
     private fun hasWatches(): Boolean = synchronized(watches) { watches.isNotEmpty() }
 
     private fun startLoop() {
@@ -203,6 +227,7 @@ class RefreezeService : Service() {
                         val result = AppFreezer().setFrozen(packageName, true)
                         if (result.isSuccess) {
                             removeWatch(packageName)
+                            FreezeWidgetProvider.updateAll(this@RefreezeService)
                         } else {
                             watch.failures += 1
                             if (watch.failures >= MAX_FREEZE_ATTEMPTS) removeWatch(packageName)

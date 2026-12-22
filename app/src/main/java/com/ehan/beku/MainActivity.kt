@@ -1,6 +1,8 @@
 package com.ehan.beku
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -26,26 +29,58 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ehan.beku.data.ShizukuController
+import com.ehan.beku.data.UsageAccess
 import com.ehan.beku.ui.main.MainScreen
 import com.ehan.beku.ui.main.MainViewModel
 import com.ehan.beku.ui.theme.BekuTheme
+import com.ehan.beku.widget.FreezeWidgetProvider
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 private const val SHIZUKU_DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
 
 class MainActivity : ComponentActivity() {
+
+    /** Emits when the widget header or an empty widget slot is tapped. */
+    private val openSettingsRequests = MutableSharedFlow<Unit>(
+        replay = 1,
+        extraBufferCapacity = 1,
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleIntent(intent)
         enableEdgeToEdge()
         setContent {
             BekuTheme {
-                MainRoute()
+                MainRoute(openSettingsRequests = openSettingsRequests)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_SETTINGS)
+            openSettingsRequests.tryEmit(Unit)
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SETTINGS = "com.ehan.beku.extra.OPEN_SETTINGS"
     }
 }
 
 @Composable
-fun MainRoute(viewModel: MainViewModel = viewModel()) {
+fun MainRoute(
+    openSettingsRequests: Flow<Unit>? = null,
+    viewModel: MainViewModel = viewModel(),
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -55,6 +90,10 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onResume()
+    }
+
+    LaunchedEffect(openSettingsRequests) {
+        openSettingsRequests?.collect { viewModel.onOpenSettings() }
     }
 
     LaunchedEffect(Unit) {
@@ -125,7 +164,46 @@ fun MainRoute(viewModel: MainViewModel = viewModel()) {
         onDismissFreeze = viewModel::onDismissPendingFreeze,
         onShowInfo = viewModel::onShowInfo,
         onToggleRoom = viewModel::onToggleRoom,
+        onOpenSettings = viewModel::onOpenSettings,
+        onCloseSettings = viewModel::onCloseSettings,
+        onOpenUsageAccess = { UsageAccess.openSettings(context) },
+        onOpenNotificationSettings = { openNotificationSettings(context) },
+        onToggleAutoRefreeze = viewModel::onToggleAutoRefreeze,
+        onToggleAutoFreeze = { enabled ->
+            if (enabled) requestNotificationPermissionIfNeeded(context, notificationPermissionLauncher)
+            viewModel.onToggleAutoFreeze(enabled)
+        },
+        onSetAutoFreezeDays = viewModel::onSetAutoFreezeDays,
+        onSaveAutoFreezeExcluded = viewModel::onSaveAutoFreezeExcluded,
+        onSaveWidgetFavorites = viewModel::onSaveWidgetFavorites,
+        onRunAutoFreezeNow = viewModel::onRunAutoFreezeNow,
+        onToggleAutoFreezeNotify = viewModel::onToggleAutoFreezeNotify,
+        onAddWidgetToHome = { addWidgetToHome(context) },
     )
+}
+
+/** Opens the per-app notification settings page. */
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+/** Asks the launcher to pin the favorites widget to the home screen. */
+private fun addWidgetToHome(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val manager = AppWidgetManager.getInstance(context)
+        if (manager.isRequestPinAppWidgetSupported) {
+            val provider = ComponentName(context, FreezeWidgetProvider::class.java)
+            if (manager.requestPinAppWidget(provider, null, null)) return
+        }
+    }
+    Toast.makeText(
+        context,
+        "Tambahkan widget Beku dari daftar widget di beranda.",
+        Toast.LENGTH_LONG,
+    ).show()
 }
 
 /**

@@ -1,6 +1,7 @@
 package com.ehan.beku.ui.main
 
 import android.app.Application
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ehan.beku.data.AppFreezer
@@ -8,15 +9,22 @@ import com.ehan.beku.data.AppItem
 import com.ehan.beku.data.AppRepository
 import com.ehan.beku.data.AppRooms
 import com.ehan.beku.data.AppSelection
+import com.ehan.beku.data.AutoFreezeNotifier
+import com.ehan.beku.data.AutoFreezeRunner
+import com.ehan.beku.data.AutoFreezeScheduler
+import com.ehan.beku.data.BekuSettings
 import com.ehan.beku.data.ManagedAppsStore
 import com.ehan.beku.data.Refreeze
+import com.ehan.beku.data.SettingsStore
 import com.ehan.beku.data.ShizukuController
 import com.ehan.beku.data.ShizukuState
+import com.ehan.beku.data.UsageAccess
 import com.ehan.beku.data.buildAppRooms
 import com.ehan.beku.data.filterAppRooms
 import com.ehan.beku.data.filterPickerApps
 import com.ehan.beku.data.partitionSelection
 import com.ehan.beku.data.toggleRoomSelection
+import com.ehan.beku.widget.FreezeWidgetProvider
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +66,11 @@ data class MainUiState(
     val selection: Set<String> = emptySet(),
     val isBatchRunning: Boolean = false,
     val pendingBatchFreeze: PendingBatchFreeze? = null,
+    val showSettings: Boolean = false,
+    val settings: BekuSettings = BekuSettings(),
+    val usageAccessGranted: Boolean = false,
+    val notificationsEnabled: Boolean = true,
+    val autoFreezeRunning: Boolean = false,
 ) {
     /** Every managed app, before applying the home search query. */
     val allRooms: AppRooms
@@ -82,6 +95,12 @@ data class MainUiState(
 
     val selectedFrozenApps: List<AppItem>
         get() = selected.frozen
+
+    /** Favorites that still exist in the managed app list. */
+    val widgetFavoriteApps: List<AppItem>
+        get() = settings.widgetFavorites.mapNotNull { packageName ->
+            apps.firstOrNull { it.packageName == packageName }
+        }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -89,9 +108,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = AppRepository(application)
     private val freezer = AppFreezer()
     private val managedStore = ManagedAppsStore(application)
+    private val settingsStore = SettingsStore(application)
+    private val initialSettings = settingsStore.load()
 
     private val _uiState = MutableStateFlow(
-        MainUiState(managedPackages = managedStore.load()),
+        MainUiState(
+            managedPackages = managedStore.load(),
+            settings = initialSettings,
+            usageAccessGranted = UsageAccess.isGranted(application),
+            notificationsEnabled = NotificationManagerCompat.from(application)
+                .areNotificationsEnabled(),
+        ),
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -120,13 +147,155 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Called every time the screen resumes: Shizuku or app states may have changed. */
     fun onResume() {
         ShizukuController.refresh()
+        refreshSettingsStatus()
         viewModelScope.launch { refreshStates() }
     }
 
     fun onRefresh() {
         ShizukuController.refresh()
+        refreshSettingsStatus()
         loadApps()
     }
+
+    private fun refreshSettingsStatus() {
+        _uiState.update {
+            it.copy(
+                settings = settingsStore.load(),
+                usageAccessGranted = UsageAccess.isGranted(getApplication()),
+                notificationsEnabled = NotificationManagerCompat.from(getApplication())
+                    .areNotificationsEnabled(),
+            )
+        }
+    }
+
+    // --- Settings ---
+
+    fun onOpenSettings() {
+        refreshSettingsStatus()
+        _uiState.update { it.copy(showSettings = true) }
+    }
+
+    fun onCloseSettings() {
+        _uiState.update { it.copy(showSettings = false) }
+    }
+
+    fun onToggleAutoRefreeze(enabled: Boolean) {
+        val settings = settingsStore.update { it.copy(autoRefreezeEnabled = enabled) }
+        _uiState.update { it.copy(settings = settings) }
+        if (!enabled) {
+            Refreeze.cancelAll(getApplication())
+            _messages.trySend("Pemantauan otomatis dimatikan.")
+        }
+    }
+
+    fun onToggleAutoFreeze(enabled: Boolean) {
+        val settings = settingsStore.update { it.copy(autoFreezeEnabled = enabled) }
+        _uiState.update { it.copy(settings = settings) }
+        AutoFreezeScheduler.sync(getApplication(), enabled)
+        if (enabled && !_uiState.value.usageAccessGranted) {
+            _messages.trySend("Beri akses penggunaan agar auto-freeze bisa berjalan.")
+        }
+    }
+
+    fun onSetAutoFreezeDays(days: Int) {
+        if (days !in BekuSettings.AUTO_FREEZE_DAY_OPTIONS) return
+        val settings = settingsStore.update { it.copy(autoFreezeDays = days) }
+        _uiState.update { it.copy(settings = settings) }
+    }
+
+    fun onSaveAutoFreezeExcluded(packages: Set<String>) {
+        val available = _uiState.value.apps.map { it.packageName }.toSet()
+        val settings = settingsStore.update {
+            it.copy(autoFreezeExcluded = packages.intersect(available))
+        }
+        _uiState.update { it.copy(settings = settings) }
+        _messages.trySend("Daftar pengecualian disimpan.")
+    }
+
+    fun onSaveWidgetFavorites(packages: List<String>) {
+        val available = _uiState.value.managedPackages
+        val favorites = packages
+            .filter { it in available }
+            .distinct()
+            .take(BekuSettings.MAX_WIDGET_FAVORITES)
+        val settings = settingsStore.update { it.copy(widgetFavorites = favorites) }
+        _uiState.update { it.copy(settings = settings) }
+        FreezeWidgetProvider.updateAll(getApplication())
+        _messages.trySend("Favorit widget disimpan.")
+    }
+
+    fun onToggleAutoFreezeNotify(enabled: Boolean) {
+        val settings = settingsStore.update { it.copy(autoFreezeNotify = enabled) }
+        _uiState.update { it.copy(settings = settings) }
+        if (!enabled) AutoFreezeNotifier.cancel(getApplication())
+    }
+
+    fun onRunAutoFreezeNow() {
+        ShizukuController.refresh()
+        refreshSettingsStatus()
+        val state = _uiState.value
+        if (state.autoFreezeRunning) return
+        if (!state.usageAccessGranted) {
+            _messages.trySend("Beri akses penggunaan terlebih dahulu.")
+            return
+        }
+        if (!state.shizuku.isReady) {
+            _messages.trySend("Aktifkan Shizuku terlebih dahulu untuk auto-freeze.")
+            return
+        }
+
+        _uiState.update { it.copy(autoFreezeRunning = true) }
+        viewModelScope.launch {
+            val outcome = runCatching {
+                AutoFreezeRunner(getApplication()).run(_uiState.value.settings)
+            }.getOrElse { error ->
+                _uiState.update { it.copy(autoFreezeRunning = false) }
+                _messages.trySend(
+                    "Gagal memeriksa aplikasi: " +
+                        (error.message ?: "kesalahan tidak diketahui"),
+                )
+                return@launch
+            }
+            val updated = settingsStore.update {
+                if (outcome.reason != null) {
+                    it
+                } else {
+                    it.copy(
+                        autoFreezeLastRun = System.currentTimeMillis(),
+                        autoFreezeLastBatch = outcome.frozen
+                            .map { item -> item.packageName }
+                            .toSet(),
+                    )
+                }
+            }
+            _uiState.update { it.copy(settings = updated, autoFreezeRunning = false) }
+
+            when {
+                outcome.reason != null -> _messages.trySend(outcome.reason)
+                outcome.frozen.isEmpty() && outcome.failed.isEmpty() ->
+                    _messages.trySend("Tidak ada aplikasi yang perlu dibekukan.")
+
+                outcome.failed.isEmpty() ->
+                    _messages.trySend("${outcome.frozen.size} aplikasi dibekukan otomatis.")
+
+                else -> _messages.trySend(
+                    "${outcome.frozen.size} aplikasi dibekukan, " +
+                        "${outcome.failed.size} gagal: ${outcome.failed.first().label}.",
+                )
+            }
+            if (outcome.frozen.isNotEmpty()) {
+                if (updated.autoFreezeNotify) {
+                    AutoFreezeNotifier.notify(getApplication(), outcome.frozen)
+                }
+                refreshStates()
+                FreezeWidgetProvider.updateAll(getApplication())
+            } else if (outcome.reason == null && updated.autoFreezeNotify) {
+                AutoFreezeNotifier.cancel(getApplication())
+            }
+        }
+    }
+
+    // --- Settings end ---
 
     fun onShowInfo(show: Boolean) {
         _uiState.update { it.copy(showInfoDialog = show) }
@@ -288,6 +457,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 // Freeze it again automatically once it stops being used.
                 Refreeze.watch(getApplication(), app.packageName, app.label)
+                FreezeWidgetProvider.updateAll(getApplication())
                 _launchRequests.trySend(app.packageName)
             } else {
                 _uiState.update {
@@ -568,6 +738,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         busyPackages = state.busyPackages - packageName,
                     )
                 }
+                FreezeWidgetProvider.updateAll(getApplication())
                 _messages.trySend(
                     if (freeze) "$label dibekukan." else "$label diaktifkan kembali.",
                 )
@@ -645,6 +816,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         },
                     )
                 }
+                removeFromWidgetFavorites(removed)
             }
             finishBatch()
             _messages.trySend(batchMessage("dikeluarkan dari beranda", removed.size, failures))
@@ -690,12 +862,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     },
                 )
             }
+            FreezeWidgetProvider.updateAll(getApplication())
         }
         return result
     }
 
+    private fun removeFromWidgetFavorites(packages: Set<String>) {
+        val current = settingsStore.load()
+        if (current.widgetFavorites.none { it in packages }) return
+        val updated = current.copy(
+            widgetFavorites = current.widgetFavorites.filterNot { it in packages },
+        )
+        settingsStore.save(updated)
+        _uiState.update { it.copy(settings = updated) }
+        FreezeWidgetProvider.updateAll(getApplication())
+    }
+
     private fun removeManaged(packageName: String, message: String) {
         Refreeze.cancel(getApplication(), packageName)
+        removeFromWidgetFavorites(setOf(packageName))
         val updated = _uiState.value.managedPackages - packageName
         managedStore.save(updated)
         _uiState.update {

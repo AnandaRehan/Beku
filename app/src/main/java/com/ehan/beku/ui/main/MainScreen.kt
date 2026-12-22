@@ -93,7 +93,45 @@ fun MainScreen(
     onDismissFreeze: () -> Unit = {},
     onShowInfo: (Boolean) -> Unit = {},
     onToggleRoom: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onCloseSettings: () -> Unit = {},
+    onOpenUsageAccess: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
+    onToggleAutoRefreeze: (Boolean) -> Unit = {},
+    onToggleAutoFreeze: (Boolean) -> Unit = {},
+    onSetAutoFreezeDays: (Int) -> Unit = {},
+    onSaveAutoFreezeExcluded: (Set<String>) -> Unit = {},
+    onSaveWidgetFavorites: (List<String>) -> Unit = {},
+    onRunAutoFreezeNow: () -> Unit = {},
+    onToggleAutoFreezeNotify: (Boolean) -> Unit = {},
+    onAddWidgetToHome: () -> Unit = {},
 ) {
+    if (uiState.showSettings) {
+        SettingsScreen(
+            uiState = uiState,
+            snackbarHostState = snackbarHostState,
+            onBack = onCloseSettings,
+            onOpenShizuku = onOpenShizuku,
+            onInstallShizuku = onInstallShizuku,
+            onRequestShizukuPermission = onRequestShizukuPermission,
+            onOpenUsageAccess = onOpenUsageAccess,
+            onOpenNotificationSettings = onOpenNotificationSettings,
+            onToggleAutoRefreeze = onToggleAutoRefreeze,
+            onToggleAutoFreeze = onToggleAutoFreeze,
+            onSetAutoFreezeDays = onSetAutoFreezeDays,
+            onSaveAutoFreezeExcluded = onSaveAutoFreezeExcluded,
+            onSaveWidgetFavorites = onSaveWidgetFavorites,
+            onRunAutoFreezeNow = onRunAutoFreezeNow,
+            onToggleAutoFreezeNotify = onToggleAutoFreezeNotify,
+            onAddWidgetToHome = onAddWidgetToHome,
+            onShowAbout = { onShowInfo(true) },
+        )
+        if (uiState.showInfoDialog) {
+            InfoDialog(onDismiss = { onShowInfo(false) })
+        }
+        return
+    }
+
     if (uiState.showPicker) {
         AddAppsScreen(
             apps = uiState.pickerApps,
@@ -240,10 +278,10 @@ fun MainScreen(
                                 contentDescription = "Muat ulang",
                             )
                         }
-                        IconButton(onClick = { onShowInfo(true) }) {
+                        IconButton(onClick = onOpenSettings) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_info),
-                                contentDescription = "Tentang Beku",
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = "Pengaturan",
                             )
                         }
                     }
