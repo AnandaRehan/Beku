@@ -386,7 +386,7 @@ class RefreezeService : Service() {
 
         private const val CHANNEL_ID = "refreeze"
         private const val NOTIFICATION_ID = 1001
-        private const val POLL_INTERVAL_MS = 2_000L
+        private const val POLL_INTERVAL_MS = 10_000L
         private const val MAX_FREEZE_ATTEMPTS = 3
         private const val MAX_PROBE_FAILURES = 15
 
