@@ -262,11 +262,25 @@ class RefreezeService : Service() {
 
     private fun probeCommand(packageName: String): String {
         val quoted = "'" + packageName.replace("'", "'\\''") + "'"
+        val regex = packageName.replace(".", "\\.")
         return buildString {
             append("pkg=").append(quoted).append('\n')
-            append("if pidof \"\$pkg\" >/dev/null 2>&1; then P=1; else P=0; fi\n")
+            // Apps like Google run in `pkg:process` children, which `pidof pkg`
+            // does not report, so inspect process names as well.
+            append("procs=\$(ps -A -o NAME 2>/dev/null)\n")
+            append("if [ -z \"\$procs\" ]; then procs=\$(ps -A 2>/dev/null); fi\n")
+            append("if printf '%s\\n' \"\$procs\" | grep -Eq '")
+            append("(^|[[:space:]])")
+            append(regex)
+            append("(:[^[:space:]]*)?[[:space:]]*\$")
+            append("'; then P=1; else P=0; fi\n")
             append("d=\$(dumpsys activity recents 2>/dev/null)\n")
-            append("if printf '%s\\n' \"\$d\" | grep -q \":\$pkg \"; then R=1; else R=0; fi\n")
+            // Task affinity can be `package:Activity` or `package.suffix`, so
+            // match a package boundary instead of requiring a trailing space.
+            append("if printf '%s\\n' \"\$d\" | grep -Eq ':")
+            append(regex)
+            append("([^A-Za-z0-9_.]|\$)")
+            append("'; then R=1; else R=0; fi\n")
             append("printf 'P=%s R=%s\\n' \"\$P\" \"\$R\"")
         }
     }
